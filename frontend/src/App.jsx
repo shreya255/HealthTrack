@@ -1,19 +1,140 @@
 import { useEffect, useState } from "react";
-import { checkHealth } from "./services/api";
+import { HeartPulse } from "lucide-react";
+import SymptomForm from "./components/SymptomForm";
+import SymptomTable from "./components/SymptomTable";
+import { fetchSymptoms } from "./services/api";
+
+const PATIENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,20}$/;
+const DEMO_PATIENT_IDS = ["P001", "P002"];
+
+function Card({ title, children, className = "" }) {
+  return (
+    <section className={`rounded-lg border border-slate-200 bg-white p-5 shadow-sm ${className}`}>
+      {title && <h2 className="mb-4 text-base font-semibold text-slate-800">{title}</h2>}
+      {children}
+    </section>
+  );
+}
 
 export default function App() {
-  const [backendStatus, setBackendStatus] = useState("checking...");
+  const [patientId, setPatientId] = useState("P001");
+  const [patientInput, setPatientInput] = useState("P001");
+  const [patientInputError, setPatientInputError] = useState("");
+  const [dashboard, setDashboard] = useState({ patientId: null, symptoms: [] });
+  const [loadStatus, setLoadStatus] = useState("loading");
+  const [reloadCount, setReloadCount] = useState(0);
 
   useEffect(() => {
-    checkHealth()
-      .then(() => setBackendStatus("connected"))
-      .catch(() => setBackendStatus("unreachable"));
-  }, []);
+    // Aborting on cleanup means a slow response for a previous patient can
+    // never overwrite the data of the patient now selected.
+    const controller = new AbortController();
+    setLoadStatus("loading");
+    fetchSymptoms(patientId, controller.signal)
+      .then((symptoms) => {
+        setDashboard({ patientId, symptoms });
+        setLoadStatus("ready");
+      })
+      .catch((error) => {
+        if (error.name !== "AbortError") {
+          setLoadStatus("error");
+        }
+      });
+    return () => controller.abort();
+  }, [patientId, reloadCount]);
+
+  function reloadDashboard() {
+    setReloadCount((count) => count + 1);
+  }
+
+  function handlePatientSubmit(event) {
+    event.preventDefault();
+    const nextPatientId = patientInput.trim();
+    if (!PATIENT_ID_PATTERN.test(nextPatientId)) {
+      setPatientInputError("Use 1–20 letters, numbers, hyphens or underscores.");
+      return;
+    }
+    setPatientInputError("");
+    setPatientId(nextPatientId);
+  }
+
+  // Only show data that belongs to the selected patient.
+  const hasCurrentData = dashboard.patientId === patientId;
 
   return (
-    <main className="min-h-screen bg-slate-50 p-8 text-slate-800">
-      <h1 className="text-xl font-semibold">HealthTrack</h1>
-      <p className="mt-2 text-sm">Backend status: {backendStatus}</p>
-    </main>
+    <div className="min-h-screen bg-slate-50 text-slate-800">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <div className="flex items-center gap-2">
+              <HeartPulse className="h-6 w-6 text-teal-700" aria-hidden="true" />
+              <h1 className="text-lg font-semibold">HealthTrack</h1>
+            </div>
+            <p className="mt-1 text-sm text-slate-600">
+              Record symptoms, follow how their severity changes, and share your history with your care team.
+            </p>
+          </div>
+
+          <form onSubmit={handlePatientSubmit} noValidate className="shrink-0">
+            <label htmlFor="patient-id" className="block text-xs font-medium text-slate-600">
+              Patient ID
+            </label>
+            <div className="mt-1 flex gap-2">
+              <input
+                id="patient-id"
+                list="demo-patients"
+                value={patientInput}
+                onChange={(event) => setPatientInput(event.target.value)}
+                aria-invalid={Boolean(patientInputError)}
+                aria-describedby="patient-id-error"
+                className="w-32 rounded-md border border-slate-300 px-3 py-1.5 text-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none aria-invalid:border-rose-400"
+              />
+              <datalist id="demo-patients">
+                {DEMO_PATIENT_IDS.map((id) => (
+                  <option key={id} value={id} />
+                ))}
+              </datalist>
+              <button
+                type="submit"
+                className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none"
+              >
+                View
+              </button>
+            </div>
+            <p id="patient-id-error" className="mt-1 text-xs text-rose-700">
+              {patientInputError}
+            </p>
+          </form>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6">
+        {loadStatus === "error" && (
+          <div role="alert" className="flex flex-col gap-3 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 sm:flex-row sm:items-center sm:justify-between">
+            <span>Unable to load symptom history for {patientId}. Please check your connection and try again.</span>
+            <button
+              type="button"
+              onClick={reloadDashboard}
+              className="shrink-0 rounded-md border border-rose-300 bg-white px-3 py-1.5 font-medium hover:bg-rose-100"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        <div className="grid gap-6 lg:grid-cols-3">
+          <Card title={`New entry for ${patientId}`}>
+            <SymptomForm key={patientId} patientId={patientId} onSaved={reloadDashboard} />
+          </Card>
+
+          <Card title="Symptom history" className="lg:col-span-2">
+            {hasCurrentData ? (
+              <SymptomTable symptoms={dashboard.symptoms} />
+            ) : (
+              loadStatus === "loading" && <p className="text-sm text-slate-500">Loading symptom history…</p>
+            )}
+          </Card>
+        </div>
+      </main>
+    </div>
   );
 }
