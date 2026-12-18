@@ -25,7 +25,7 @@ export default function SymptomTable({ symptoms }) {
         <caption className="sr-only">Symptom history, oldest first</caption>
         <thead className="border-b border-slate-200 text-xs text-slate-500 uppercase">
           <tr>
-            <th scope="col" className="py-2 pr-4 font-medium whitespace-nowrap">Date and time</th>
+            <th scope="col" className="py-2 pr-4 font-medium sm:whitespace-nowrap">Date and time</th>
             <th scope="col" className="py-2 pr-4 font-medium">Symptom</th>
             <th scope="col" className="py-2 font-medium">Severity</th>
           </tr>
@@ -35,7 +35,7 @@ export default function SymptomTable({ symptoms }) {
             const level = severityLevel(symptom.severity);
             return (
               <tr key={symptom.id}>
-                <td className="py-2.5 pr-4 align-top whitespace-nowrap text-slate-600">
+                <td className="py-2.5 pr-4 align-top text-slate-600 sm:whitespace-nowrap">
                   {dateTimeFormat.format(new Date(symptom.timestamp))}
                 </td>
                 <td className="py-2.5 pr-4 align-top break-words whitespace-pre-wrap text-slate-800">
@@ -44,7 +44,7 @@ export default function SymptomTable({ symptoms }) {
                 <td className="py-2.5 align-top whitespace-nowrap">
                   <span className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs font-medium ring-1 ${level.className}`}>
                     <span className="tabular-nums">{symptom.severity}/10</span>
-                    <span>· {level.label}</span>
+                    <span className="hidden sm:inline">· {level.label}</span>
                   </span>
                 </td>
               </tr>

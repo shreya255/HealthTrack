@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { HeartPulse } from "lucide-react";
+import SeverityChart from "./components/SeverityChart";
+import SummaryCards from "./components/SummaryCards";
 import SymptomForm from "./components/SymptomForm";
 import SymptomTable from "./components/SymptomTable";
-import { fetchSymptoms } from "./services/api";
+import { fetchSymptoms, fetchTrends } from "./services/api";
 
 const PATIENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,20}$/;
 const DEMO_PATIENT_IDS = ["P001", "P002"];
@@ -16,11 +18,16 @@ function Card({ title, children, className = "" }) {
   );
 }
 
+function LoadingText({ status }) {
+  const message = status === "error" ? "Not available until the data loads." : "Loading…";
+  return <p className="text-sm text-slate-500">{message}</p>;
+}
+
 export default function App() {
   const [patientId, setPatientId] = useState("P001");
   const [patientInput, setPatientInput] = useState("P001");
   const [patientInputError, setPatientInputError] = useState("");
-  const [dashboard, setDashboard] = useState({ patientId: null, symptoms: [] });
+  const [dashboard, setDashboard] = useState({ patientId: null, symptoms: [], trends: null });
   const [loadStatus, setLoadStatus] = useState("loading");
   const [reloadCount, setReloadCount] = useState(0);
 
@@ -29,9 +36,9 @@ export default function App() {
     // never overwrite the data of the patient now selected.
     const controller = new AbortController();
     setLoadStatus("loading");
-    fetchSymptoms(patientId, controller.signal)
-      .then((symptoms) => {
-        setDashboard({ patientId, symptoms });
+    Promise.all([fetchSymptoms(patientId, controller.signal), fetchTrends(patientId, controller.signal)])
+      .then(([symptoms, trends]) => {
+        setDashboard({ patientId, symptoms, trends });
         setLoadStatus("ready");
       })
       .catch((error) => {
@@ -121,19 +128,21 @@ export default function App() {
           </div>
         )}
 
+        {hasCurrentData && <SummaryCards summary={dashboard.trends.summary} />}
+
         <div className="grid gap-6 lg:grid-cols-3">
           <Card title={`New entry for ${patientId}`}>
             <SymptomForm key={patientId} patientId={patientId} onSaved={reloadDashboard} />
           </Card>
 
-          <Card title="Symptom history" className="lg:col-span-2">
-            {hasCurrentData ? (
-              <SymptomTable symptoms={dashboard.symptoms} />
-            ) : (
-              loadStatus === "loading" && <p className="text-sm text-slate-500">Loading symptom history…</p>
-            )}
+          <Card title="Severity trend" className="lg:col-span-2">
+            {hasCurrentData ? <SeverityChart days={dashboard.trends.days} /> : <LoadingText status={loadStatus} />}
           </Card>
         </div>
+
+        <Card title="Symptom history">
+          {hasCurrentData ? <SymptomTable symptoms={dashboard.symptoms} /> : <LoadingText status={loadStatus} />}
+        </Card>
       </main>
     </div>
   );

@@ -35,6 +35,10 @@ export function fetchSymptoms(patientId, signal) {
   return request(`/api/patients/${encodeURIComponent(patientId)}/symptoms`, { signal });
 }
 
+export function fetchTrends(patientId, signal) {
+  return request(`/api/patients/${encodeURIComponent(patientId)}/trends`, { signal });
+}
+
 export function createSymptom(symptom) {
   return request("/api/symptoms", {
     method: "POST",
