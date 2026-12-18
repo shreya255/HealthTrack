@@ -1,18 +1,22 @@
 import { useEffect, useState } from "react";
-import { HeartPulse } from "lucide-react";
+import { Download, HeartPulse } from "lucide-react";
 import SeverityChart from "./components/SeverityChart";
 import SummaryCards from "./components/SummaryCards";
 import SymptomForm from "./components/SymptomForm";
 import SymptomTable from "./components/SymptomTable";
 import { fetchSymptoms, fetchTrends } from "./services/api";
+import { downloadSymptomsCsv } from "./services/exportCsv";
 
 const PATIENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,20}$/;
 const DEMO_PATIENT_IDS = ["P001", "P002"];
 
-function Card({ title, children, className = "" }) {
+function Card({ title, action, children, className = "" }) {
   return (
     <section className={`rounded-lg border border-slate-200 bg-white p-5 shadow-sm ${className}`}>
-      {title && <h2 className="mb-4 text-base font-semibold text-slate-800">{title}</h2>}
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <h2 className="text-base font-semibold text-slate-800">{title}</h2>
+        {action}
+      </div>
       {children}
     </section>
   );
@@ -140,7 +144,22 @@ export default function App() {
           </Card>
         </div>
 
-        <Card title="Symptom history">
+        <Card
+          title="Symptom history"
+          action={
+            hasCurrentData &&
+            dashboard.symptoms.length > 0 && (
+              <button
+                type="button"
+                onClick={() => downloadSymptomsCsv(patientId, dashboard.symptoms)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Export CSV
+              </button>
+            )
+          }
+        >
           {hasCurrentData ? <SymptomTable symptoms={dashboard.symptoms} /> : <LoadingText status={loadStatus} />}
         </Card>
       </main>
