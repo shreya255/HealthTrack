@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth_routes import router as auth_router
 from app.database import Base, engine
+from app.models import BODY_AREAS, SYMPTOM_TYPES
 from app.routes import router
 from app.services import AlreadyExists, RecordNotFound
 
@@ -54,6 +55,48 @@ app.add_middleware(
 )
 
 
+FIELD_LABELS = {
+    "patient_id": "Patient ID",
+    "description": "Description",
+    "severity": "Severity",
+    "condition_id": "Condition",
+    "body_area": "Body area",
+    "symptom_type": "Symptom type",
+    "duration_minutes": "Duration",
+    "notes": "Notes",
+    "email": "Email",
+    "name": "Name",
+    "password": "Password",
+    "dose": "Dose",
+    "taken_at": "Time taken",
+}
+# One clear sentence per numeric field, whatever exactly was wrong with the value
+# (out of range, a decimal, a boolean, a string or null).
+NUMBER_RULES = {
+    "severity": "Severity must be a whole number from 1 to 10.",
+    "duration_minutes": "Duration must be a whole number of minutes from 0 to 43200.",
+    "condition_id": "Condition must be the id of one of your conditions.",
+}
+ALLOWED_VALUES = {"body_area": BODY_AREAS, "symptom_type": SYMPTOM_TYPES}
+
+
+def readable_message(field: str, error: dict) -> str:
+    """Turn a Pydantic error into a sentence a patient (or a frontend) can show as-is."""
+    label = FIELD_LABELS.get(field, field.replace("_", " ").capitalize())
+    if error["type"] == "missing":
+        return f"{label} is required."
+    if error["type"] == "json_invalid":
+        return "The request body is not valid JSON."
+    if field in NUMBER_RULES and error["type"] != "value_error":
+        return NUMBER_RULES[field]
+    if field in ALLOWED_VALUES and error["type"] == "literal_error":
+        return f"{label} must be one of: {', '.join(ALLOWED_VALUES[field])}."
+    if error["type"] == "string_type":
+        return f"{label} must be text."
+    # Messages from our own validators in schemas.py are already written for people.
+    return error["msg"].removeprefix("Value error, ")
+
+
 @app.exception_handler(RequestValidationError)
 async def handle_validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
     errors = []
@@ -63,8 +106,7 @@ async def handle_validation_error(request: Request, exc: RequestValidationError)
         # a character position instead of a field name.
         if not isinstance(field, str):
             field = "body"
-        message = error["msg"].removeprefix("Value error, ")
-        errors.append({"field": field, "message": message})
+        errors.append({"field": field, "message": readable_message(field, error)})
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={"detail": "Some of the submitted values are invalid.", "errors": errors},

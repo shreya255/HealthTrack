@@ -219,3 +219,69 @@ def test_cors_only_allows_the_frontend_origin(client, origin, allowed):
     )
 
     assert (response.headers.get("access-control-allow-origin") == origin) is allowed
+
+
+def test_valid_entry_gets_a_success_message(client):
+    response = post_symptom(client)
+
+    assert response.status_code == 201
+    assert response.json()["message"] == "Symptom recorded successfully."
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"description": ""}, "Description must not be empty."),
+        ({"description": "   "}, "Description must not be empty."),
+        ({"description": "a" * 501}, "Description must be 500 characters or fewer."),
+        ({"severity": 0}, "Severity must be a whole number from 1 to 10."),
+        ({"severity": 11}, "Severity must be a whole number from 1 to 10."),
+        ({"severity": 6.5}, "Severity must be a whole number from 1 to 10."),
+        ({"severity": True}, "Severity must be a whole number from 1 to 10."),
+        ({"severity": "6"}, "Severity must be a whole number from 1 to 10."),
+        ({"severity": None}, "Severity must be a whole number from 1 to 10."),
+        ({"description": 42}, "Description must be text."),
+        ({"body_area": "Elbow"}, "Body area must be one of: Head, Chest, Stomach, Back, Arms, Legs, Skin, Whole body, Other."),
+        ({"duration_minutes": -1}, "Duration must be a whole number of minutes from 0 to 43200."),
+    ],
+    ids=[
+        "empty-description", "whitespace-description", "long-description", "severity-0", "severity-11",
+        "decimal-severity", "boolean-severity", "string-severity", "null-severity", "numeric-description",
+        "unknown-body-area", "negative-duration",
+    ],
+)
+def test_invalid_input_gets_a_readable_message(client, overrides, message):
+    response = post_symptom(client, **overrides)
+
+    assert response.status_code == 422
+    body = response.json()
+    assert body["detail"] == "Some of the submitted values are invalid."
+    assert [error["message"] for error in body["errors"]] == [message]
+
+
+@pytest.mark.parametrize(
+    ("missing_field", "message"),
+    [("description", "Description is required."), ("severity", "Severity is required."),
+     ("patient_id", "Patient ID is required.")],
+)
+def test_missing_fields_get_a_readable_message(client, missing_field, message):
+    payload = {key: value for key, value in VALID_PAYLOAD.items() if key != missing_field}
+
+    response = client.post("/api/symptoms", json=payload)
+
+    assert [error["message"] for error in response.json()["errors"]] == [message]
+
+
+def test_malformed_json_gets_a_readable_message(client):
+    response = client.post("/api/symptoms", content="{bad json", headers={"Content-Type": "application/json"})
+
+    assert response.json()["errors"] == [{"field": "body", "message": "The request body is not valid JSON."}]
+
+
+def test_several_problems_are_reported_together(client):
+    response = client.post("/api/symptoms", json={"patient_id": "P001", "description": " ", "severity": 12})
+
+    assert {error["field"]: error["message"] for error in response.json()["errors"]} == {
+        "description": "Description must not be empty.",
+        "severity": "Severity must be a whole number from 1 to 10.",
+    }

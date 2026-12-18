@@ -179,7 +179,7 @@ class SymptomUpdate(SymptomDetails):
     @classmethod
     def severity_not_null(cls, value: int | None) -> int:
         if value is None:
-            raise ValueError("Severity must be an integer between 1 and 10.")
+            raise ValueError("Severity must be a whole number from 1 to 10.")
         return value
 
 

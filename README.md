@@ -218,7 +218,36 @@ Every endpoint except register, login and health needs an `Authorization: Bearer
 - **Account email:** must be a valid email address.
 - **Account password:** at least 8 characters.
 
-Invalid input returns `422` with `{ "detail": "...", "errors": [{ "field", "message" }] }`. Database errors return a generic `500`, and the real error is only logged.
+**Responses for `POST /api/symptoms`:**
+
+A valid entry returns **201**:
+
+```json
+{ "message": "Symptom recorded successfully.", "symptom": { "id": 14, "description": "Headache since morning", "severity": 6, "...": "..." } }
+```
+
+Invalid input returns **422**. Each error names the field, with a sentence that can be shown to a patient as-is:
+
+```json
+{ "detail": "Some of the submitted values are invalid.",
+  "errors": [{ "field": "description", "message": "Description must not be empty." },
+             { "field": "severity", "message": "Severity must be a whole number from 1 to 10." }] }
+```
+
+**Other messages:**
+- "Severity is required." and "Description is required." when a field is missing.
+- "Description must be 500 characters or fewer."
+- "Body area must be one of: Head, Chest, …"
+- "The request body is not valid JSON."
+
+`readable_message()` in `main.py` turns Pydantic's technical messages (for example "Input should be greater than or equal to 1") into these sentences.
+
+**Other errors:**
+- **401:** not logged in.
+- **403:** another patient's record.
+- **404:** not found.
+- **409:** duplicate.
+- **500:** a database error. The response is generic and the real error is only logged.
 
 ## Running the tests
 
@@ -232,7 +261,7 @@ The tests never touch `healthtrack.db` and need no running server:
 - Backend tests use a fresh in-memory database for each test, with foreign keys on.
 - UI tests replace the API with an in-memory fake.
 
-**The 147 tests cover:**
+**The 165 tests cover:**
 - **Accounts and security (`test_auth.py`):**
   - registration and login
   - salted hashes for passwords and tokens
@@ -255,6 +284,7 @@ The tests never touch `healthtrack.db` and need no running server:
   - the PDF report
 - **Original API rules (`test_symptoms.py`, `test_analytics.py`):**
   - every severity and description rule
+  - the exact success message and the readable error message for each kind of invalid input
   - the database CHECK constraint
   - the generic 500 response
   - sorting
@@ -377,7 +407,8 @@ AI assistance was permitted for this assessment. This section records how it was
   - Dark-mode primary buttons had white text at 2.6:1 contrast.
 
 **Verification that actually ran (by the AI, on Linux in the cloud session, not on Windows):**
-- `pytest`: 147 passed (105 backend, 42 frontend).
+- `pytest`: 165 passed (123 backend, 42 frontend).
+- **curl against a running API:** a valid entry returned 201 with "Symptom recorded successfully."; an empty description and severity 15 returned 422 with the readable messages above.
 - **Mutation check:** removing the ownership check made the two isolation tests fail.
 - **Fresh `git clone`:**
   - the launcher installed everything, seeded both demo accounts and started both servers
