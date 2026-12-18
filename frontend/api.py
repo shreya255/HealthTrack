@@ -6,8 +6,14 @@ from urllib.parse import quote
 
 import requests
 
-API_BASE_URL = os.getenv("HEALTHTRACK_API_URL", "http://localhost:8000")
+# 127.0.0.1 rather than "localhost": on Windows, "localhost" is tried as IPv6 (::1)
+# first, and the API only listens on IPv4, so every call would wait about two
+# seconds for that attempt to fail.
+API_BASE_URL = os.getenv("HEALTHTRACK_API_URL", "http://127.0.0.1:8000")
 TIMEOUT_SECONDS = 10
+
+# One shared session reuses connections instead of opening a new one per call.
+_http = requests.Session()
 
 
 class ApiError(Exception):
@@ -31,7 +37,7 @@ def _detail(response: requests.Response, fallback: str) -> tuple[str, list[dict]
 def _request(method: str, path: str, token: str | None = None, **kwargs) -> requests.Response:
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     try:
-        response = requests.request(
+        response = _http.request(
             method, f"{API_BASE_URL}{path}", headers=headers, timeout=TIMEOUT_SECONDS, **kwargs
         )
     except requests.RequestException as error:

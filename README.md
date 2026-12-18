@@ -184,7 +184,7 @@ Every setting has a default that works locally, so no `.env` file is needed.
 |----------|---------|---------|
 | `DATABASE_URL` | `sqlite:///<backend folder>/healthtrack.db` | backend |
 | `FRONTEND_ORIGINS` | `http://localhost:8501,http://127.0.0.1:8501` | backend CORS |
-| `HEALTHTRACK_API_URL` | `http://localhost:8000` | frontend |
+| `HEALTHTRACK_API_URL` | `http://127.0.0.1:8000` (not `localhost`, which is slow on Windows) | frontend |
 | `HEALTHTRACK_DEMO_PASSWORD` | random, see above | seed script |
 
 ## API

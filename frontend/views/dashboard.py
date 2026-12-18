@@ -33,13 +33,12 @@ def _weekly_insight(summary: dict) -> str:
     return f"Your average recorded severity over the last 7 days was {summary['average_severity_7d']:.1f}, from {entries}."
 
 
-def _trend_card(patient_id: str, condition_id: int | None, summary: dict, medications: list[dict]) -> None:
-    st.html(card_title_html("Severity trend", _weekly_insight(summary)))
+def _trend_card(trends: dict, condition_id: int | None, medications: list[dict]) -> None:
+    st.html(card_title_html("Severity trend", _weekly_insight(trends["summary"])))
     range_days = st.segmented_control(
         "Chart range", RANGE_OPTIONS, default=30, required=True, key="dashboard_range",
         format_func=lambda days: f"{days} days", label_visibility="collapsed",
     )
-    trends = state.call(api.fetch_trends, patient_id, range_days, condition_id)
     if not any(day["entry_count"] for day in trends["days"]):
         st.html(empty_html(f"Nothing recorded in the last {range_days} days. Saved entries are plotted here."))
         return
@@ -116,7 +115,10 @@ def render() -> None:
         with st.spinner("Loading your record…"):
             # Fetched fresh on every run for the logged-in patient only.
             symptoms = state.call(api.fetch_symptoms, patient_id, condition_id)
-            summary = state.call(api.fetch_trends, patient_id, 30, condition_id)["summary"]
+            # One trends call serves both the stats and the chart: the summary always
+            # covers 30 and 7 days, whatever range the chart shows.
+            trends = state.call(api.fetch_trends, patient_id, st.session_state.get("dashboard_range", 30), condition_id)
+            summary = trends["summary"]
             since = datetime.now(timezone.utc).date() - timedelta(days=89)
             medications = state.call(api.fetch_medications, since)
     except api.ApiError:
@@ -135,7 +137,7 @@ def render() -> None:
         st.html(card_title_html("Log a symptom", "Saved to your record with the current time."))
         symptom_form(patient_id, conditions or [], condition_id)
     with chart_column, st.container(key="card_trend"):
-        _trend_card(patient_id, condition_id, summary, medications)
+        _trend_card(trends, condition_id, medications)
 
     with st.container(key="card_history"):
         _history_card(patient_id, symptoms, conditions or [])
