@@ -1,13 +1,24 @@
 [theme]
-base = "light"
 # Atkinson Hyperlegible was designed for readers with low vision.
 font = "Atkinson Hyperlegible Next:https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&display=swap"
-primaryColor = "#0f7480"
-backgroundColor = "#f4f7f8"
-secondaryBackgroundColor = "#ffffff"
-textColor = "#13233a"
-borderColor = "#dfe7ea"
 baseRadius = "small"
+
+# Light and dark palettes. Streamlit follows the system setting by default, and
+# either can be chosen from the app's menu (Settings). The custom HTML uses the
+# matching palette in frontend/theme.py.
+[theme.light]
+primaryColor = "#6a4fd0"
+backgroundColor = "#f7f6fb"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#1f1a30"
+borderColor = "#e4e0f0"
+
+[theme.dark]
+primaryColor = "#a593ff"
+backgroundColor = "#14111f"
+secondaryBackgroundColor = "#1d1a2c"
+textColor = "#ece9f6"
+borderColor = "#332d4a"
 
 [server]
 port = 8501
@@ -15,8 +26,8 @@ port = 8501
 address = "localhost"
 
 [client]
-# Hide Streamlit's developer toolbar (Deploy button and menu).
-toolbarMode = "minimal"
+# Show the viewer menu (with the light/dark setting) but not developer tools or Deploy.
+toolbarMode = "viewer"
 
 [browser]
 gatherUsageStats = false

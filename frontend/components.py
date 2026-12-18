@@ -1,12 +1,17 @@
-"""HTML pieces for the page. User-entered text is always passed through html.escape."""
+"""HTML pieces for the pages. User-entered text is always passed through html.escape."""
 
 from datetime import datetime, timezone
 from html import escape
 
 from severity import SEVERITY_COLORS, severity_label
 
+
 def parse_utc(timestamp: str) -> datetime:
     return datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+
+
+def local_time(timestamp: str) -> datetime:
+    return parse_utc(timestamp).astimezone()  # this computer's timezone
 
 
 def time_since(timestamp: str, now: datetime | None = None) -> str:
@@ -24,12 +29,24 @@ def time_since(timestamp: str, now: datetime | None = None) -> str:
     return "yesterday" if days == 1 else f"{days} days ago"
 
 
-def hero_html(patient_id: str, symptoms: list[dict]) -> str:
+def page_header_html(title: str, subtitle: str) -> str:
+    return f'<p class="ht-page-title">{escape(title)}</p><p class="ht-page-subtitle">{escape(subtitle)}</p>'
+
+
+def card_title_html(title: str, subtitle: str | None = None) -> str:
+    html = f'<p class="ht-card-title">{escape(title)}</p>'
+    if subtitle:
+        html += f'<p class="ht-card-subtitle">{escape(subtitle)}</p>'
+    return html
+
+
+def hero_html(name: str, patient_id: str, symptoms: list[dict], scope: str | None = None) -> str:
+    label = f"Symptom record, {scope}" if scope else "Symptom record"
     if symptoms:
         latest = symptoms[-1]
         fill, _ = SEVERITY_COLORS[latest["severity"]]
         entries = f"{len(symptoms)} {'entry' if len(symptoms) == 1 else 'entries'}"
-        meta = f"{entries} recorded. Last entry logged {time_since(latest['timestamp'])}."
+        meta = f"{patient_id}. {entries} recorded. Last entry logged {time_since(latest['timestamp'])}."
         gauge = (
             f'<div class="ht-ring-wrap"><div class="ht-ring" style="--ht-target: {latest["severity"] * 10}%; '
             f'--ht-color: {fill}"></div><span class="ht-ring-value">{latest["severity"]}</span></div>'
@@ -37,7 +54,7 @@ def hero_html(patient_id: str, symptoms: list[dict]) -> str:
             f'<p class="ht-gauge-level">{severity_label(latest["severity"])}</p></div>'
         )
     else:
-        meta = "No entries recorded yet."
+        meta = f"{patient_id}. No entries recorded yet."
         gauge = (
             '<div class="ht-ring-wrap"><div class="ht-ring" style="--ht-target: 0%; --ht-color: #fff"></div>'
             '<span class="ht-ring-value">–</span></div>'
@@ -46,7 +63,7 @@ def hero_html(patient_id: str, symptoms: list[dict]) -> str:
         )
     return (
         '<section class="ht-hero" aria-label="Patient summary">'
-        f'<div><p class="ht-hero-label">Symptom record</p><p class="ht-hero-id">{escape(patient_id)}</p>'
+        f'<div><p class="ht-hero-label">{escape(label)}</p><p class="ht-hero-id">{escape(name)}</p>'
         f'<p class="ht-hero-meta">{escape(meta)}</p></div>'
         f'<div class="ht-gauge">{gauge}</div></section>'
     )
@@ -57,7 +74,7 @@ def _severity_stat(label: str, value: float | None, note: str) -> str:
         return (
             f'<div class="ht-stat"><p class="ht-stat-label">{label}</p>'
             f'<p class="ht-stat-value">None</p><div class="ht-bar"></div>'
-            f'<p class="ht-stat-note">No entries in the last 30 days</p></div>'
+            f'<p class="ht-stat-note">No entries in this period</p></div>'
         )
     fill, _ = SEVERITY_COLORS[min(10, max(1, round(value)))]
     shown = f"{value:.1f}" if isinstance(value, float) else str(value)
@@ -69,48 +86,59 @@ def _severity_stat(label: str, value: float | None, note: str) -> str:
     )
 
 
-def stats_html(summary: dict) -> str:
+def stats_html(summary: dict, medications_30d: int | None = None) -> str:
     total = summary["total_logs"]
-    return (
-        '<div class="ht-stats">'
+    cards = [
         f'<div class="ht-stat"><p class="ht-stat-label">Entries recorded</p>'
-        f'<p class="ht-stat-value">{total}</p>'
-        f'<p class="ht-stat-note">All time, for this patient</p></div>'
-        f'{_severity_stat("Average severity", summary["average_severity_30d"], "Last 30 days, all entries")}'
-        f'{_severity_stat("Highest severity", summary["max_severity_30d"], "Last 30 days")}'
-        "</div>"
-    )
+        f'<p class="ht-stat-value">{total}</p><p class="ht-stat-note">All time</p></div>',
+        _severity_stat("Average severity", summary["average_severity_30d"], "Last 30 days, all entries"),
+        _severity_stat("Highest severity", summary["max_severity_30d"], "Last 30 days"),
+    ]
+    if medications_30d is not None:
+        cards.append(
+            f'<div class="ht-stat"><p class="ht-stat-label">Medication doses</p>'
+            f'<p class="ht-stat-value">{medications_30d}</p><p class="ht-stat-note">Last 30 days</p></div>'
+        )
+    return f'<div class="ht-stats">{"".join(cards)}</div>'
 
 
-def history_html(symptoms: list[dict], highlight_id: int | None = None) -> str:
-    rows = []
-    previous_day = None
-    for symptom in symptoms:
-        moment = parse_utc(symptom["timestamp"]).astimezone()  # this computer's timezone
-        day = moment.strftime("%a %d %b %Y")
-        is_first_of_day = day != previous_day
-        previous_day = day
-        fill, text = SEVERITY_COLORS[symptom["severity"]]
-        classes = " ".join(
-            name
-            for name, applies in (("ht-day-start", is_first_of_day), ("ht-new", symptom["id"] == highlight_id))
-            if applies
-        )
-        date_cell = f"<b>{day}</b>" if is_first_of_day else f'<span class="ht-sr">{day}, </span>'
-        rows.append(
-            f'<tr class="{classes}">'
-            f'<td class="ht-date">{date_cell}<span class="ht-time">{moment.strftime("%H:%M")}</span></td>'
-            f'<td class="ht-desc">{escape(symptom["description"])}</td>'
-            f'<td class="ht-sev"><span class="ht-chip" style="background: {fill}; color: {text}" '
-            f'aria-label="Severity {symptom["severity"]} of 10">{symptom["severity"]}</span></td>'
-            "</tr>"
-        )
+def chip_html(severity: int) -> str:
+    fill, text = SEVERITY_COLORS[severity]
     return (
-        '<div class="ht-history"><table class="ht-table">'
-        "<caption hidden>Symptom history, oldest first</caption>"
-        '<thead><tr><th>Date and time</th><th>Symptom</th><th class="ht-sev">Severity</th></tr></thead>'
-        f"<tbody>{''.join(rows)}</tbody></table></div>"
+        f'<span class="ht-chip" style="background: {fill}; color: {text}" '
+        f'aria-label="Severity {severity} of 10">{severity}</span>'
     )
+
+
+def entry_date_html(timestamp: str, show_date: bool) -> str:
+    moment = local_time(timestamp)
+    date_line = f'<p class="ht-entry-date">{moment:%a %d %b %Y}</p>' if show_date else ""
+    return f'{date_line}<p class="ht-entry-time">{moment:%H:%M}</p>'
+
+
+def entry_text_html(symptom: dict, is_new: bool = False) -> str:
+    tags = [
+        symptom.get("condition_name"),
+        symptom.get("symptom_type"),
+        symptom.get("body_area"),
+        f"{symptom['duration_minutes']} min" if symptom.get("duration_minutes") is not None else None,
+    ]
+    tag_html = "".join(f'<span class="ht-tag">{escape(tag)}</span>' for tag in tags if tag)
+    notes = f'<p class="ht-entry-notes">{escape(symptom["notes"])}</p>' if symptom.get("notes") else ""
+    edited = ' <span class="ht-entry-time">(edited)</span>' if symptom.get("updated_at") else ""
+    marker = '<span class="ht-new-marker"></span>' if is_new else ""
+    return (
+        f'{marker}<p class="ht-entry-text">{escape(symptom["description"])}{edited}</p>{notes}'
+        + (f'<div class="ht-tags">{tag_html}</div>' if tag_html else "")
+    )
+
+
+def legend_html() -> str:
+    swatches = "".join(
+        f'<span class="ht-swatch" style="background: {fill}" title="{step}"></span>'
+        for step, (fill, _) in SEVERITY_COLORS.items()
+    )
+    return f'<div class="ht-legend"><span>Mild</span>{swatches}<span>Severe</span></div>'
 
 
 def empty_html(message: str) -> str:

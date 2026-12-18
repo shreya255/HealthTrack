@@ -1,47 +1,142 @@
 """HTTP client for the HealthTrack API. The Streamlit server calls it directly."""
 
 import os
+from datetime import date
 from urllib.parse import quote
 
 import requests
 
 API_BASE_URL = os.getenv("HEALTHTRACK_API_URL", "http://localhost:8000")
-TIMEOUT_SECONDS = 5
+TIMEOUT_SECONDS = 10
 
 
 class ApiError(Exception):
     def __init__(self, kind: str, message: str, field_errors: list[dict] | None = None):
         super().__init__(message)
-        # "network": server unreachable, "validation": 422, "server": anything else.
+        # "network": unreachable, "auth": not logged in (401), "validation": 422,
+        # "conflict": 409, "not_found": 404 or 403, "server": anything else.
         self.kind = kind
         self.field_errors = field_errors or []
 
 
-def _request(method: str, path: str, **kwargs) -> dict | list:
+def _detail(response: requests.Response, fallback: str) -> tuple[str, list[dict]]:
     try:
-        response = requests.request(method, f"{API_BASE_URL}{path}", timeout=TIMEOUT_SECONDS, **kwargs)
+        body = response.json()
+    except ValueError:
+        return fallback, []
+    detail = body.get("detail", fallback)
+    return (detail if isinstance(detail, str) else fallback), body.get("errors", [])
+
+
+def _request(method: str, path: str, token: str | None = None, **kwargs) -> requests.Response:
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    try:
+        response = requests.request(
+            method, f"{API_BASE_URL}{path}", headers=headers, timeout=TIMEOUT_SECONDS, **kwargs
+        )
     except requests.RequestException as error:
         raise ApiError("network", "Could not reach the server.") from error
 
     if response.ok:
-        return response.json()
-    if response.status_code == 422:
-        try:
-            body = response.json()
-        except ValueError:
-            body = {}
-        raise ApiError("validation", body.get("detail", "Some values are invalid."), body.get("errors", []))
-    raise ApiError("server", "The server could not complete the request.")
+        return response
+    message, field_errors = _detail(response, "The server could not complete the request.")
+    kind = {401: "auth", 403: "not_found", 404: "not_found", 409: "conflict", 422: "validation"}.get(
+        response.status_code, "server"
+    )
+    if kind == "server":
+        message = "The server could not complete the request."
+    raise ApiError(kind, message, field_errors)
 
 
-def fetch_symptoms(patient_id: str) -> list[dict]:
-    return _request("GET", f"/api/patients/{quote(patient_id, safe='')}/symptoms")
+def _json(method: str, path: str, token: str | None = None, **kwargs):
+    response = _request(method, path, token, **kwargs)
+    return response.json() if response.content else None
 
 
-def fetch_trends(patient_id: str) -> dict:
-    return _request("GET", f"/api/patients/{quote(patient_id, safe='')}/trends")
+def _patient(patient_id: str) -> str:
+    return f"/api/patients/{quote(patient_id, safe='')}"
 
 
-def create_symptom(patient_id: str, description: str, severity: int) -> dict:
-    payload = {"patient_id": patient_id, "description": description, "severity": severity}
-    return _request("POST", "/api/symptoms", json=payload)
+def _clean(params: dict) -> dict:
+    return {key: value for key, value in params.items() if value is not None}
+
+
+# ---------- Accounts ----------
+
+
+def register(email: str, name: str, password: str) -> dict:
+    return _json("POST", "/api/auth/register", json={"email": email, "name": name, "password": password})
+
+
+def login(email: str, password: str) -> dict:
+    return _json("POST", "/api/auth/login", json={"email": email, "password": password})
+
+
+def logout(token: str) -> None:
+    _request("POST", "/api/auth/logout", token)
+
+
+# ---------- Symptoms ----------
+
+
+def fetch_symptoms(
+    token: str, patient_id: str, condition_id: int | None = None, start: date | None = None, end: date | None = None
+) -> list[dict]:
+    params = _clean({"condition_id": condition_id, "start": start, "end": end})
+    return _json("GET", f"{_patient(patient_id)}/symptoms", token, params=params)
+
+
+def create_symptom(token: str, patient_id: str, description: str, severity: int, **details) -> dict:
+    payload = {"patient_id": patient_id, "description": description, "severity": severity, **details}
+    return _json("POST", "/api/symptoms", token, json=payload)
+
+
+def update_symptom(token: str, symptom_id: int, changes: dict) -> dict:
+    return _json("PATCH", f"/api/symptoms/{symptom_id}", token, json=changes)
+
+
+def delete_symptom(token: str, symptom_id: int) -> None:
+    _request("DELETE", f"/api/symptoms/{symptom_id}", token)
+
+
+def fetch_trends(token: str, patient_id: str, days: int = 30, condition_id: int | None = None) -> dict:
+    params = _clean({"days": days, "condition_id": condition_id})
+    return _json("GET", f"{_patient(patient_id)}/trends", token, params=params)
+
+
+# ---------- Conditions ----------
+
+
+def fetch_conditions(token: str) -> list[dict]:
+    return _json("GET", "/api/conditions", token)
+
+
+def create_condition(token: str, name: str) -> dict:
+    return _json("POST", "/api/conditions", token, json={"name": name})
+
+
+def delete_condition(token: str, condition_id: int) -> None:
+    _request("DELETE", f"/api/conditions/{condition_id}", token)
+
+
+# ---------- Medications ----------
+
+
+def fetch_medications(token: str, start: date | None = None, end: date | None = None) -> list[dict]:
+    return _json("GET", "/api/medications", token, params=_clean({"start": start, "end": end}))
+
+
+def create_medication(token: str, **fields) -> dict:
+    return _json("POST", "/api/medications", token, json=fields)
+
+
+def delete_medication(token: str, medication_id: int) -> None:
+    _request("DELETE", f"/api/medications/{medication_id}", token)
+
+
+# ---------- Report ----------
+
+
+def fetch_report(token: str, patient_id: str, start: date, end: date, condition_id: int | None = None) -> bytes:
+    params = _clean({"start": start, "end": end, "condition_id": condition_id})
+    return _request("GET", f"{_patient(patient_id)}/report", token, params=params).content
