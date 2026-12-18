@@ -11,7 +11,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.database import Base, engine
 from app.routes import router
 
-FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
+# Comma-separated list of browser origins allowed to call the API.
+FRONTEND_ORIGINS = os.getenv(
+    "FRONTEND_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+).split(",")
 
 logger = logging.getLogger("healthtrack")
 
@@ -26,7 +29,7 @@ app = FastAPI(title="HealthTrack API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[FRONTEND_ORIGIN],
+    allow_origins=FRONTEND_ORIGINS,
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )

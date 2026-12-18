@@ -75,6 +75,8 @@ class TrendSummary(BaseModel):
     total_logs: int
     average_severity_30d: float | None
     max_severity_30d: int | None
+    average_severity_7d: float | None
+    entries_7d: int
 
 
 class TrendResponse(BaseModel):

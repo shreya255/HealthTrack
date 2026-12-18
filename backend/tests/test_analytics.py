@@ -92,8 +92,26 @@ def test_trends_summary_uses_only_the_thirty_day_window(db_session, add_symptom)
 
     trends = get_patient_trends(db_session, "P001", end_date=END_DATE)
 
-    assert trends["summary"] == {"total_logs": 3, "average_severity_30d": 6.0, "max_severity_30d": 8}
+    assert trends["summary"] == {
+        "total_logs": 3,
+        "average_severity_30d": 6.0,
+        "max_severity_30d": 8,
+        "average_severity_7d": 8.0,
+        "entries_7d": 1,
+    }
     assert sum(entry["entry_count"] for entry in trends["days"]) == 2
+
+
+def test_seven_day_average_starts_six_days_before_end_date(db_session, add_symptom):
+    add_symptom("P001", 9, utc(2026, 12, 11, 23, 59))  # 7 days before: outside the week
+    add_symptom("P001", 2, utc(2026, 12, 12, 0, 0))  # first day of the week
+    add_symptom("P001", 5, utc(2026, 12, 18))
+
+    summary = get_patient_trends(db_session, "P001", end_date=END_DATE)["summary"]
+
+    assert summary["average_severity_7d"] == 3.5
+    assert summary["entries_7d"] == 2
+    assert summary["average_severity_30d"] == 5.3
 
 
 def test_trends_for_patient_without_records(db_session):
@@ -101,7 +119,13 @@ def test_trends_for_patient_without_records(db_session):
 
     assert len(trends["days"]) == TREND_DAYS
     assert all(entry["average_severity"] is None for entry in trends["days"])
-    assert trends["summary"] == {"total_logs": 0, "average_severity_30d": None, "max_severity_30d": None}
+    assert trends["summary"] == {
+        "total_logs": 0,
+        "average_severity_30d": None,
+        "max_severity_30d": None,
+        "average_severity_7d": None,
+        "entries_7d": 0,
+    }
 
 
 def test_trends_endpoint_returns_todays_average(client):
@@ -116,7 +140,8 @@ def test_trends_endpoint_returns_todays_average(client):
     assert body["end_date"] == today
     assert body["days"][-1] == {"day": today, "average_severity": 6.0, "entry_count": 3}
     assert body["days"][0]["average_severity"] is None
-    assert body["summary"] == {"total_logs": 3, "average_severity_30d": 6.0, "max_severity_30d": 8}
+    assert body["summary"]["average_severity_7d"] == 6.0
+    assert body["summary"]["entries_7d"] == 3
 
 
 def test_trends_endpoint_rejects_invalid_patient_id(client):

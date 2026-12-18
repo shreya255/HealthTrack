@@ -198,3 +198,21 @@ def test_invalid_patient_id_in_url_is_rejected(client):
 
     assert response.status_code == 422
     assert "Patient ID" in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("origin", "allowed"),
+    [
+        ("http://localhost:5173", True),
+        ("http://127.0.0.1:5173", True),
+        ("http://localhost:5174", False),
+        ("https://example.com", False),
+    ],
+)
+def test_cors_only_allows_the_frontend_origin(client, origin, allowed):
+    response = client.options(
+        "/api/symptoms",
+        headers={"Origin": origin, "Access-Control-Request-Method": "POST"},
+    )
+
+    assert (response.headers.get("access-control-allow-origin") == origin) is allowed

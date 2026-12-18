@@ -32,6 +32,11 @@ def get_patient_symptoms(db: Session, patient_id: str) -> list[SymptomLog]:
 
 
 TREND_DAYS = 30
+INSIGHT_DAYS = 7
+
+
+def average(values: list[int]) -> float | None:
+    return round(sum(values) / len(values), 1) if values else None
 
 
 def to_utc_date(timestamp: datetime) -> date:
@@ -54,8 +59,9 @@ def calculate_daily_averages(logs: list[SymptomLog], end_date: date, days: int =
     for offset in range(days):
         day = start_date + timedelta(days=offset)
         severities = severities_by_day.get(day, [])
-        average = round(sum(severities) / len(severities), 1) if severities else None
-        daily_averages.append({"day": day, "average_severity": average, "entry_count": len(severities)})
+        daily_averages.append(
+            {"day": day, "average_severity": average(severities), "entry_count": len(severities)}
+        )
     return daily_averages
 
 
@@ -72,11 +78,12 @@ def get_patient_trends(db: Session, patient_id: str, end_date: date | None = Non
         )
     )
     daily_averages = calculate_daily_averages(recent_logs, end_date)
-    # Filtering again keeps the summary consistent with the chart if a log is
-    # dated after end_date.
-    window_severities = [
-        log.severity for log in recent_logs if start_date <= to_utc_date(log.timestamp) <= end_date
-    ]
+    # Filtering by date again keeps the summary consistent with the chart if a
+    # log is dated after end_date.
+    window_logs = [log for log in recent_logs if start_date <= to_utc_date(log.timestamp) <= end_date]
+    window_severities = [log.severity for log in window_logs]
+    week_start = end_date - timedelta(days=INSIGHT_DAYS - 1)
+    week_severities = [log.severity for log in window_logs if to_utc_date(log.timestamp) >= week_start]
     total_logs = db.scalar(
         select(func.count()).select_from(SymptomLog).where(SymptomLog.patient_id == patient_id)
     )
@@ -88,9 +95,9 @@ def get_patient_trends(db: Session, patient_id: str, end_date: date | None = Non
         "days": daily_averages,
         "summary": {
             "total_logs": total_logs,
-            "average_severity_30d": (
-                round(sum(window_severities) / len(window_severities), 1) if window_severities else None
-            ),
+            "average_severity_30d": average(window_severities),
             "max_severity_30d": max(window_severities, default=None),
+            "average_severity_7d": average(week_severities),
+            "entries_7d": len(week_severities),
         },
     }
