@@ -15,7 +15,7 @@ It was built as a take-home assessment. All demo data is fictional.
 ## Features
 
 - **Accounts:**
-  - register and log in with email and password
+  - register and log in with email and password, or with **Google** (optional, once configured)
   - log out from the sidebar
   - every API endpoint checks that the record belongs to the logged-in patient
 - **Symptom entries:**
@@ -172,6 +172,49 @@ In a second terminal, from the project folder:
 streamlit run frontend/streamlit_app.py
 ```
 
+### Google login (optional)
+
+Without this setup, the login page simply shows email and password only.
+
+**1. Create a Google OAuth client.** This is free, and takes about 5 minutes:
+1. Go to https://console.cloud.google.com/ and create a project (or pick one).
+2. Open **APIs & Services → OAuth consent screen**:
+   - choose **External**
+   - enter an app name and your email address
+   - under **Test users**, add the Google accounts that should be able to log in
+3. Open **APIs & Services → Credentials → Create credentials → OAuth client ID**:
+   - application type: **Web application**
+   - under **Authorized redirect URIs**, add exactly `http://localhost:8501/oauth2callback`
+4. Copy the **Client ID** and the **Client secret**.
+
+**2. Save them for HealthTrack.** From the project folder:
+
+```powershell
+python run.py --setup-google
+```
+
+It asks for the client ID and secret, generates a random cookie secret, and writes `.streamlit/secrets.toml`. That file is ignored by Git, so never commit it. `.streamlit/secrets.example.toml` shows the format if you prefer to write it by hand.
+
+**3. Start the app as usual with `python run.py`.** The launcher prints `Google login: on` and passes the client ID to the API, which needs it to check Google's tokens.
+
+**If you start the servers by hand** instead of through the launcher, set `GOOGLE_CLIENT_ID` for the API first:
+
+```powershell
+$env:GOOGLE_CLIENT_ID = "your-client-id.apps.googleusercontent.com"
+```
+
+**How it works:**
+1. "Continue with Google" calls Streamlit's built-in `st.login("google")`, which sends you to Google's sign-in page.
+2. When you come back, the app passes Google's ID token to `POST /api/auth/google`.
+3. The API verifies the token itself with Google's `google-auth` library: the signature against Google's public keys, the issuer, the expiry, and that the token was issued for this client ID. It also requires a verified email.
+4. It then finds or creates the account and returns a normal HealthTrack session token.
+
+**Accounts by sign-in method:**
+- A Google account can't log in with a password.
+- A Google login for an email that already has a password account is refused, with a message to use the password (see Key technical decisions).
+
+**Bonus:** Streamlit keeps the Google sign-in in a cookie, so a browser refresh signs Google users straight back in, unlike password logins.
+
 ### Upgrading from the earlier version
 
 This version adds tables and columns, and there is no migration tool. If `backend/healthtrack.db` was created by the first version, the API refuses to start and says so. Delete the file and run `python run.py --seed` again.
@@ -186,6 +229,7 @@ Every setting has a default that works locally, so no `.env` file is needed.
 | `FRONTEND_ORIGINS` | `http://localhost:8501,http://127.0.0.1:8501` | backend CORS |
 | `HEALTHTRACK_API_URL` | `http://127.0.0.1:8000` (not `localhost`, which is slow on Windows) | frontend |
 | `HEALTHTRACK_DEMO_PASSWORD` | random, see above | seed script |
+| `GOOGLE_CLIENT_ID` | empty, so Google login is off (the launcher sets it from `.streamlit/secrets.toml`) | backend |
 
 ## API
 
@@ -195,6 +239,7 @@ Every endpoint except register, login and health needs an `Authorization: Bearer
 |--------|------|-------------|
 | `POST` | `/api/auth/register` | Create an account. Returns `201` with `{ token, user }`. |
 | `POST` | `/api/auth/login` | Returns `{ token, user }`. A wrong email and a wrong password give the same 401 message. |
+| `POST` | `/api/auth/google` | `{ id_token }`: a Google ID token. It is verified, then `{ token, user }` is returned. Errors: 401 (the token can't be verified), 409 (unverified email, or the email has a password account), 503 (not configured). |
 | `POST` | `/api/auth/logout` | Ends the session (`204`). |
 | `GET` | `/api/auth/me` | The logged-in user. |
 | `POST` | `/api/symptoms` | Save a symptom, with optional details. Returns `201` with `{ message, symptom }`. |
@@ -261,7 +306,7 @@ The tests never touch `healthtrack.db` and need no running server:
 - Backend tests use a fresh in-memory database for each test, with foreign keys on.
 - UI tests replace the API with an in-memory fake.
 
-**The 165 tests cover:**
+**The 179 tests cover:**
 - **Accounts and security (`test_auth.py`):**
   - registration and login
   - salted hashes for passwords and tokens
@@ -272,6 +317,17 @@ The tests never touch `healthtrack.db` and need no running server:
   - invalid and expired tokens
   - logout
   - patients unable to read or write each other's records
+- **Google login (`test_google_login.py`, `test_google_ui.py`), with Google's verification replaced by a fake:**
+  - account creation, and the same account on the next login
+  - the session working for records
+  - unverified emails, tokens that fail verification, empty tokens
+  - refusing to take over a password account
+  - no password login for Google accounts
+  - the 503 when not configured
+  - the button only appearing when configured
+  - signing in after returning from Google
+  - a refused login explained once, not retried
+  - a missing `expose_tokens` setting explained
 - **Records (`test_records.py`):**
   - the details fields and their validation
   - linking only your own conditions
@@ -323,6 +379,11 @@ The tests never touch `healthtrack.db` and need no running server:
   - **Failed logins:**
     - A wrong email and a wrong password give the same message.
     - An unknown email still runs a password check, so response time doesn't reveal which emails are registered.
+- **Google login:**
+  - **Built-in support:** it uses Streamlit's built-in OpenID Connect support (`st.login`) instead of hand-written OAuth redirects.
+  - **No trusting the frontend:** the API never trusts the frontend's word that someone signed in. It verifies Google's signed ID token itself, including that the token was issued for this app's client ID.
+  - **Refused account links:** a Google login for an email that already has a password account is refused rather than linked. Password accounts never verify their email address, so automatic linking would let someone register your email with a password first and then share your account.
+  - **Google-only accounts:** they store a marker instead of a password hash. It can never match a password, and checking it takes the same time as a real check.
 - **Authorisation:**
   - The patient ID in a URL or request body must belong to the logged-in user.
   - Entries, doses and conditions are looked up together with their owner. Someone else's record is a plain 404, so the API doesn't confirm that it exists.
@@ -358,7 +419,8 @@ The tests never touch `healthtrack.db` and need no running server:
 - **Deviations from the assessment brief:**
   - The brief specified a React, Vite, Tailwind and Recharts frontend, and said **not** to build login. This version uses Streamlit and has accounts.
   - Both changes were made at my request, after the required features were complete. The React version is in the git history.
-- **Sessions:** refreshing the browser logs you out, because Streamlit keeps the token in session state rather than a cookie.
+- **Sessions:** refreshing the browser logs out password users, because Streamlit keeps the token in session state rather than a cookie. Google users are signed back in from Streamlit's Google cookie.
+- **Google login is only partly verified:** a real sign-in with a real Google client was not tested, because it needs your Google Cloud credentials. Everything up to Google's sign-in page was checked, as described under AI usage. Google's ID tokens last about an hour, so a returning Google user may be asked to continue with Google again.
 - **Login protection:** there is no rate limiting or account lockout, and no password reset or email verification.
 - **Schema changes:** there are no migrations. The schema is created with `create_all()`, and an old database is detected and rejected with instructions.
 - **Report fonts:** the PDF uses built-in fonts. Characters outside Latin-1 (for example emoji) are replaced with `?`.
@@ -388,6 +450,7 @@ AI assistance was permitted for this assessment. This section records how it was
 - Replacing React with Streamlit.
 - A better-looking UI and colour palette.
 - Login, several conditions per patient, a progress calendar, light and dark themes, purple instead of green, editing and deleting entries, richer entry details, a medication log and a doctor report.
+- Faster API calls on Windows, readable API error messages, and Google login.
 
 **Found while running on Windows:** the Vite dev server moved to port 5174 when 5173 was busy, so CORS blocked every request. It was fixed then; the React frontend has since been replaced.
 
@@ -407,7 +470,12 @@ AI assistance was permitted for this assessment. This section records how it was
   - Dark-mode primary buttons had white text at 2.6:1 contrast.
 
 **Verification that actually ran (by the AI, on Linux in the cloud session, not on Windows):**
-- `pytest`: 165 passed (123 backend, 42 frontend).
+- `pytest`: 179 passed (132 backend, 47 frontend).
+- **Google login:**
+  - A token signed with a forged key was rejected by the real `google-auth` verifier, which checks against Google's public keys.
+  - With a dummy client ID, clicking "Continue with Google" reached Google's real sign-in page with the correct client ID and redirect URI. Google then answered `invalid_client`, as expected for a dummy ID.
+  - `run.py --setup-google` wrote a valid, git-ignored secrets file, and rejected a malformed client ID.
+  - **Not tested:** a full sign-in with a real Google account.
 - **curl against a running API:** a valid entry returned 201 with "Symptom recorded successfully."; an empty description and severity 15 returned 422 with the readable messages above.
 - **Mutation check:** removing the ownership check made the two isolation tests fail.
 - **Fresh `git clone`:**
