@@ -6,10 +6,13 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import inspect
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.auth_routes import router as auth_router
 from app.database import Base, engine
 from app.routes import router
+from app.services import AlreadyExists, RecordNotFound
 
 # Comma-separated list of browser origins allowed to call the API. The
 # Streamlit frontend calls the API from its own server, so CORS does not apply
@@ -21,8 +24,22 @@ FRONTEND_ORIGINS = os.getenv(
 logger = logging.getLogger("healthtrack")
 
 
+def check_database_is_current() -> None:
+    # create_all() adds missing tables but never changes existing ones, so a
+    # database from the first version (no accounts) cannot be used as it is.
+    inspector = inspect(engine)
+    if inspector.has_table("symptom_logs"):
+        columns = {column["name"] for column in inspector.get_columns("symptom_logs")}
+        if "body_area" not in columns:
+            raise RuntimeError(
+                "The database was created by an older version of HealthTrack. Stop the app, delete "
+                "backend/healthtrack.db and start again (python run.py --seed recreates the demo data)."
+            )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    check_database_is_current()
     Base.metadata.create_all(bind=engine)
     yield
 
@@ -32,8 +49,8 @@ app = FastAPI(title="HealthTrack API", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=FRONTEND_ORIGINS,
-    allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Content-Type", "Authorization"],
 )
 
 
@@ -54,6 +71,16 @@ async def handle_validation_error(request: Request, exc: RequestValidationError)
     )
 
 
+@app.exception_handler(RecordNotFound)
+async def handle_not_found(request: Request, exc: RecordNotFound) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_404_NOT_FOUND, content={"detail": str(exc)})
+
+
+@app.exception_handler(AlreadyExists)
+async def handle_conflict(request: Request, exc: AlreadyExists) -> JSONResponse:
+    return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={"detail": str(exc)})
+
+
 @app.exception_handler(SQLAlchemyError)
 async def handle_database_error(request: Request, exc: SQLAlchemyError) -> JSONResponse:
     # Log the real error for developers, but never send it to the client.
@@ -69,4 +96,5 @@ def health_check() -> dict[str, str]:
     return {"status": "ok"}
 
 
+app.include_router(auth_router)
 app.include_router(router)
