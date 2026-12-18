@@ -443,7 +443,7 @@ AI assistance was permitted for this assessment. This section records how it was
 **What the AI did:**
 - Proposed the architecture and the plan.
 - Wrote the backend, the seed script, all tests, both frontends (React, then Streamlit), the launcher and this README.
-- Made the Git commits, so they are authored as "Claude".
+- Made the Git commits in its session. I later set myself as their author; this section is the record of what the AI did.
 
 **Changes made at my request after reviewing earlier versions:**
 - A less templated design, and more interactivity.
