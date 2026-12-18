@@ -32,6 +32,36 @@ def sign_out(notice: str | None = None) -> None:
         st.session_state.auth_notice = notice
 
 
+def google_login_available() -> bool:
+    """True when .streamlit/secrets.toml has a Google section (see .streamlit/secrets.example.toml)."""
+    try:
+        return "google" in st.secrets.get("auth", {})
+    except Exception:  # no secrets file at all
+        return False
+
+
+def signed_in_with_google() -> bool:
+    return bool(st.user.get("is_logged_in"))
+
+
+def finish_google_login() -> None:
+    """Swap the Google ID token for a HealthTrack session. Tried once per visit, so a failure cannot loop."""
+    st.session_state.google_attempted = True
+    try:
+        result = api.login_with_google(st.user.tokens["id"])
+    except KeyError:
+        st.session_state.google_error = 'Google login needs expose_tokens = "id" in .streamlit/secrets.toml.'
+        return
+    except api.ApiError as error:
+        if error.kind in ("conflict", "auth"):
+            st.session_state.google_error = str(error)
+        else:
+            st.session_state.google_error = error_message(error, "finish signing in with Google")
+        return
+    sign_in(result)
+    flash(f"Signed in with Google as {result['user']['name']}")
+
+
 def call(function, *args, **kwargs):
     """Call the API with the current token. An expired session goes back to the login page."""
     try:

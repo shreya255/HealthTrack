@@ -92,6 +92,10 @@ class LoginRequest(BaseModel):
         return value.strip().lower()
 
 
+class GoogleLoginRequest(BaseModel):
+    id_token: str = Field(min_length=1, max_length=4096)
+
+
 class UserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

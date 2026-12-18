@@ -50,6 +50,17 @@ def _register(name: str, email: str, password: str, confirm: str) -> None:
     st.rerun()
 
 
+def _google_section() -> None:
+    if error := st.session_state.get("google_error"):
+        st.error(error, icon=":material/error:")
+        # Signing out of Google here lets the person pick a different Google account.
+        if st.button("Use a different Google account", icon=":material/switch_account:", width="stretch"):
+            st.logout()
+    elif st.button("Continue with Google", icon=":material/account_circle:", type="primary", width="stretch"):
+        st.login("google")
+    st.html('<p class="ht-divider"><span>or use your email</span></p>')
+
+
 def render() -> None:
     _, middle, _ = st.columns([1, 1.6, 1])
     with middle:
@@ -62,6 +73,8 @@ def render() -> None:
             st.info(notice, icon=":material/info:")
 
         with st.container(key="card_auth"):
+            if state.google_login_available():
+                _google_section()
             log_in_tab, register_tab = st.tabs(["Log in", "Create account"])
             with log_in_tab:
                 with st.form("login_form", border=False):

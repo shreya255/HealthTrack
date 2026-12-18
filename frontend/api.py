@@ -78,6 +78,10 @@ def login(email: str, password: str) -> dict:
     return _json("POST", "/api/auth/login", json={"email": email, "password": password})
 
 
+def login_with_google(id_token: str) -> dict:
+    return _json("POST", "/api/auth/google", json={"id_token": id_token})
+
+
 def logout(token: str) -> None:
     _request("POST", "/api/auth/logout", token)
 

@@ -1,17 +1,21 @@
 """Set up and start HealthTrack locally (API and Streamlit app together).
 
-Usage, from this folder:  python run.py          (start with the current data)
-                          python run.py --seed   (also load the demo patients)
+Usage, from this folder:  python run.py                 (start with the current data)
+                          python run.py --seed          (also load the demo patients)
+                          python run.py --setup-google  (save Google login settings)
 Press Ctrl+C to stop both servers.
 """
 
 import argparse
+import getpass
 import os
+import secrets
 import signal
 import socket
 import subprocess
 import sys
 import time
+import tomllib
 import webbrowser
 from pathlib import Path
 
@@ -21,6 +25,39 @@ VENV_PYTHON = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bi
 API_PORT = 8000
 APP_PORT = 8501
 APP_URL = f"http://localhost:{APP_PORT}"
+SECRETS_FILE = ROOT / ".streamlit" / "secrets.toml"
+GOOGLE_REDIRECT_URI = f"http://localhost:{APP_PORT}/oauth2callback"
+
+
+def setup_google() -> None:
+    """Ask for the Google OAuth client and write .streamlit/secrets.toml (ignored by Git)."""
+    print("Google login setup. Create an OAuth client of type 'Web application' in Google Cloud,")
+    print(f"with this authorised redirect URI: {GOOGLE_REDIRECT_URI}  (see README, 'Google login').\n")
+    client_id = input("Client ID: ").strip()
+    if not client_id.endswith(".apps.googleusercontent.com"):
+        sys.exit("A Google client ID ends with .apps.googleusercontent.com. Nothing was saved.")
+    client_secret = getpass.getpass("Client secret (not shown while typing): ").strip()
+    if not client_secret:
+        sys.exit("The client secret is empty. Nothing was saved.")
+    SECRETS_FILE.write_text(
+        "[auth]\n"
+        f'redirect_uri = "{GOOGLE_REDIRECT_URI}"\n'
+        f'cookie_secret = "{secrets.token_urlsafe(32)}"\n'
+        'expose_tokens = "id"\n\n'
+        "[auth.google]\n"
+        f'client_id = "{client_id}"\n'
+        f'client_secret = "{client_secret}"\n'
+        'server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"\n'
+    )
+    print(f"\nSaved to {SECRETS_FILE.relative_to(ROOT)}. Start the app with: python run.py")
+
+
+def google_client_id() -> str:
+    """The API needs the same client ID to check Google tokens; read it from the app's secrets."""
+    if not SECRETS_FILE.exists():
+        return ""
+    with SECRETS_FILE.open("rb") as file:
+        return tomllib.load(file).get("auth", {}).get("google", {}).get("client_id", "")
 
 
 def run_step(command: list, cwd: Path) -> None:
@@ -42,11 +79,11 @@ def wait_for_port(port: int, timeout_seconds: int = 60) -> bool:
     return False
 
 
-def start_server(command: list, cwd: Path) -> subprocess.Popen:
+def start_server(command: list, cwd: Path, env: dict | None = None) -> subprocess.Popen:
     # A separate process group lets us stop the server and everything it started.
     if os.name == "nt":
-        return subprocess.Popen(command, cwd=cwd, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
-    return subprocess.Popen(command, cwd=cwd, start_new_session=True)
+        return subprocess.Popen(command, cwd=cwd, env=env, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+    return subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True)
 
 
 def stop_server(process: subprocess.Popen) -> None:
@@ -85,7 +122,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Start the HealthTrack API and Streamlit app.")
     parser.add_argument("--seed", action="store_true", help="load fictional demo data for P001 and P002")
     parser.add_argument("--no-browser", action="store_true", help="do not open the browser")
+    parser.add_argument("--setup-google", action="store_true", help="save Google login settings, then exit")
     args = parser.parse_args()
+    if args.setup_google:
+        setup_google()
+        return
 
     check_requirements()
     try:
@@ -93,7 +134,10 @@ def main() -> None:
     except subprocess.CalledProcessError:
         sys.exit("\nSetup failed. The error is shown above.")
 
-    api = start_server([VENV_PYTHON, "-m", "uvicorn", "app.main:app", "--port", str(API_PORT)], BACKEND)
+    client_id = google_client_id()
+    api_env = {**os.environ, "GOOGLE_CLIENT_ID": client_id} if client_id else None
+    print("Google login:", "on" if client_id else "off (run: python run.py --setup-google)")
+    api = start_server([VENV_PYTHON, "-m", "uvicorn", "app.main:app", "--port", str(API_PORT)], BACKEND, api_env)
     app = start_server(
         [VENV_PYTHON, "-m", "streamlit", "run", "frontend/streamlit_app.py", "--server.headless", "true"],
         ROOT,

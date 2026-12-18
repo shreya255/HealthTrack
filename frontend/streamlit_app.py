@@ -18,7 +18,18 @@ def log_out() -> None:
     except api.ApiError:
         pass  # the session is forgotten locally either way
     state.sign_out("You have been logged out.")
+    if state.signed_in_with_google():
+        # Also end the Google sign-in, or its cookie would log this browser straight back in.
+        st.logout()
+    st.rerun()
 
+
+# Back from Google's sign-in page (or a returning visit with a valid Google cookie):
+# swap the Google identity for a HealthTrack session, once per visit.
+if not state.is_signed_in() and state.signed_in_with_google() and not st.session_state.get("google_attempted"):
+    state.finish_google_login()
+    if state.is_signed_in():
+        st.rerun()
 
 if not state.is_signed_in():
     page = st.navigation([st.Page(auth.render, title="Log in", icon=":material/login:", url_path="login")], position="hidden")
@@ -27,7 +38,8 @@ else:
     with st.sidebar:
         st.markdown("### :material/monitor_heart: HealthTrack")
         st.caption(f"Signed in as **{user['name']}**  \nPatient ID {user['patient_id']}")
-        st.button("Log out", icon=":material/logout:", on_click=log_out, width="stretch")
+        if st.button("Log out", icon=":material/logout:", width="stretch"):
+            log_out()
         st.caption(
             "Switch between light and dark mode from the ⋮ menu (Settings). "
             "Demo application with fictional data; it does not give medical advice."

@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import hmac
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -10,6 +11,9 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
 
 from app.database import get_db
 from app.models import AuthSession, User
@@ -19,6 +23,13 @@ SESSION_LIFETIME = timedelta(hours=12)
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**14, 8, 1
 
 bearer_scheme = HTTPBearer(auto_error=False)
+
+# The OAuth client ID from Google Cloud. Google ID tokens must be issued for
+# this exact client, so a token meant for another app is rejected.
+GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
+# Stored instead of a password hash for accounts created with Google. It can
+# never match a password, so those accounts cannot log in with a password.
+GOOGLE_ONLY_PASSWORD_HASH = "!google-account"
 
 
 def _scrypt(password: str, salt: bytes, n: int, r: int, p: int) -> bytes:
@@ -49,6 +60,14 @@ def verify_password(password: str, stored_hash: str) -> bool:
 # Checked when an email is not registered, so a failed login takes the same
 # time whether or not the account exists.
 DUMMY_PASSWORD_HASH = hash_password(secrets.token_urlsafe(16))
+
+
+def verify_google_id_token(token: str) -> dict:
+    """Check the token's signature, issuer, expiry and audience with Google's public keys.
+
+    Returns the token's claims (email, name, ...). Raises ValueError if anything is wrong.
+    """
+    return google_id_token.verify_oauth2_token(token, google_requests.Request(), audience=GOOGLE_CLIENT_ID)
 
 
 def hash_token(token: str) -> str:

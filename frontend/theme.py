@@ -176,6 +176,8 @@ button[data-testid^="stBaseButton-primary"], button[data-testid^="stBaseButton-p
 .ht-legend span.ht-swatch {{ width: 16px; height: 12px; border-radius: 3px; display: inline-block; }}
 
 /* ---------- Login ---------- */
+.ht-divider {{ display: flex; align-items: center; gap: 12px; color: var(--ht-muted); font-size: .85rem; margin: 4px 0; }}
+.ht-divider::before, .ht-divider::after {{ content: ""; flex: 1; border-top: 1px solid var(--ht-rule); }}
 .ht-auth-hero {{
   position: relative; overflow: hidden; border-radius: 14px; padding: 36px 32px; color: #fff; margin-bottom: 18px;
   background: linear-gradient(120deg, var(--ht-hero-start) 0%, var(--ht-hero-end) 100%);

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.models import AuthSession, Condition, Medication, SymptomLog, User
 from app.schemas import MedicationCreate, RegisterRequest, SymptomCreate
-from app.security import DUMMY_PASSWORD_HASH, hash_password, verify_password
+from app.security import DUMMY_PASSWORD_HASH, GOOGLE_ONLY_PASSWORD_HASH, hash_password, verify_password
 
 TREND_DAYS = 30
 INSIGHT_DAYS = 7
@@ -23,6 +23,10 @@ class RecordNotFound(Exception):
 
 class AlreadyExists(Exception):
     pass
+
+
+class GoogleLoginRefused(Exception):
+    """The Google token was valid, but cannot be used to log in (see the message)."""
 
 
 def _commit(db: Session) -> None:
@@ -51,16 +55,9 @@ def average(values: list[int]) -> float | None:
 # ---------- Accounts ----------
 
 
-def register_user(db: Session, data: RegisterRequest) -> User:
-    if db.scalar(select(User).where(User.email == data.email)):
-        raise AlreadyExists("An account with this email already exists.")
+def _create_user(db: Session, email: str, name: str, password_hash: str) -> User:
     # The patient ID comes from the row id, which only exists after the insert.
-    user = User(
-        email=data.email,
-        name=data.name,
-        password_hash=hash_password(data.password),
-        patient_id=f"new-{secrets.token_hex(6)}",
-    )
+    user = User(email=email, name=name, password_hash=password_hash, patient_id=f"new-{secrets.token_hex(6)}")
     db.add(user)
     db.flush()
     user.patient_id = f"P{user.id:03d}"
@@ -68,12 +65,37 @@ def register_user(db: Session, data: RegisterRequest) -> User:
     return user
 
 
+def register_user(db: Session, data: RegisterRequest) -> User:
+    if db.scalar(select(User).where(User.email == data.email)):
+        raise AlreadyExists("An account with this email already exists.")
+    return _create_user(db, data.email, data.name, hash_password(data.password))
+
+
 def authenticate(db: Session, email: str, password: str) -> User | None:
     user = db.scalar(select(User).where(User.email == email))
-    if user is None:
+    if user is None or user.password_hash == GOOGLE_ONLY_PASSWORD_HASH:
         verify_password(password, DUMMY_PASSWORD_HASH)  # same work as a real check
         return None
     return user if verify_password(password, user.password_hash) else None
+
+
+def login_with_google(db: Session, claims: dict) -> User:
+    """Find or create the account for a verified Google identity."""
+    if not claims.get("email") or not claims.get("email_verified"):
+        raise GoogleLoginRefused("Your Google account has no verified email address.")
+    email = claims["email"].strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        name = (claims.get("name") or email.split("@")[0]).strip()[:100]
+        return _create_user(db, email, name, GOOGLE_ONLY_PASSWORD_HASH)
+    if user.password_hash != GOOGLE_ONLY_PASSWORD_HASH:
+        # Password accounts never proved they own their email address, so linking
+        # one to a Google login could hand someone else's pre-registered account
+        # to this person (or this person's account to them). Keep them separate.
+        raise GoogleLoginRefused(
+            "This email already has a HealthTrack account with a password. Log in with your password instead."
+        )
+    return user
 
 
 def end_session(db: Session, session: AuthSession) -> None:

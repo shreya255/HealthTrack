@@ -19,3 +19,6 @@ Thumbs.db
 
 # Generated demo password
 backend/demo_password.txt
+
+# Real Streamlit secrets (Google client secret, cookie secret)
+.streamlit/secrets.toml
