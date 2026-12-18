@@ -1,91 +1,116 @@
 # HealthTrack – Patient Symptom Tracker
 
-HealthTrack is a small web app where a patient records symptoms with a severity from 1 to 10, reviews their history, sees how severity changes over the last 30 days, and exports the history as a CSV file to share with a healthcare provider.
+HealthTrack is a web app for recording symptoms and tracking them over time. Patients:
+- log in to their own record
+- record symptoms with a severity from 1 to 10, plus optional details
+- link symptoms to one or more conditions
+- log medication doses
+- see a trend chart and a progress calendar
+- download a PDF report to bring to a doctor
 
-It was built as a take-home assessment. All patient data is fictional.
+It was built as a take-home assessment. All demo data is fictional.
 
-> **Not for real patient data.** There is no authentication: a patient ID is only a label for grouping records, not a credential. Anyone who can reach the API can read or add records for any ID. Storing real health information would need the changes listed under [Before production use](#before-production-use).
+> **Not for real patient data.** Accounts are protected by hashed passwords and expiring session tokens, but this is a local demo. It has no HTTPS, rate limiting, audit log or compliance review. See [Before production use](#before-production-use).
 
 ## Features
 
-- Record a symptom with a description and a severity from 1 (mild) to 10 (severe), picked on a colour scale.
-- A patient summary band showing the latest severity as a ring gauge and how long ago the last entry was logged.
-- Symptom history table, oldest entry first, with the number always shown on a colour-coded severity chip. The newest entry is in view, and a just-saved entry is briefly highlighted.
-- Search the history, and export it as CSV.
-- Animated line chart of the daily average severity, with a 7, 14 or 30-day range. Days without entries are gaps, not zeros.
-- Summary of total entries, plus the average and highest severity over the last 30 days. All values come from stored records.
-- A factual 7-day sentence, for example "Your average recorded severity over the last 7 days was 4.2, from 3 entries."
-- Switch between patients (for example `P001` and `P002`) without seeing the previous patient's data.
-- Validation on both frontend and backend, with readable error messages.
-- Loading, success, empty and error states, with a Retry button when data fails to load.
+- **Accounts:**
+  - register and log in with email and password
+  - log out from the sidebar
+  - every API endpoint checks that the record belongs to the logged-in patient
+- **Symptom entries:**
+  - a description and a 1–10 severity, picked on a colour scale
+  - optional details: condition, symptom type, body area, duration and notes
+  - entries can be edited or deleted; deleting asks for confirmation
+- **Conditions:** track several diseases or problems (for example migraine and back pain) and filter the dashboard and calendar by one.
+- **Dashboard:**
+  - summary band with the latest severity
+  - 30-day statistics and medication dose count
+  - trend chart (7, 14, 30 or 90 days) with medication doses marked
+  - searchable history with CSV export
+- **Progress calendar:**
+  - heatmap of daily average severity over 26 weeks
+  - monthly averages, with a factual sentence comparing this month with last month
+  - a day picker that lists what was recorded on any date
+- **Medications:** log name, dose, time taken and condition, and see the last 90 days with the most-taken medicines.
+- **Doctor report:** a PDF for any period of up to a year, optionally for one condition. It covers statistics, the daily chart, every entry with details, and doses taken.
+- **Light and dark mode:** purple palettes for both, with contrast checked by tests. It follows the system setting, and can be changed in the app menu (Settings).
 
 ## Technology stack
 
 | Layer    | Tools |
 |----------|-------|
-| Frontend | Streamlit 1.68 (including its built-in ECharts chart), requests, custom HTML/CSS |
-| Backend  | Python 3.11+, FastAPI, SQLAlchemy 2, Pydantic 2, Uvicorn |
-| Database | SQLite (a single file, `backend/healthtrack.db`) |
+| Frontend | Streamlit 1.68 (including its ECharts charts), requests, custom HTML/CSS |
+| Backend  | Python 3.11+, FastAPI, SQLAlchemy 2, Pydantic 2, Uvicorn, fpdf2 (PDF) |
+| Database | SQLite (one file, `backend/healthtrack.db`) |
 | Testing  | Pytest, FastAPI's `TestClient`, Streamlit's `AppTest` |
 
 ## Architecture
 
 ```
-Browser ──► Streamlit app (:8501) ── HTTP / JSON ──► FastAPI (:8000) ──► SQLAlchemy ──► SQLite
+Browser ──► Streamlit app (:8501) ── HTTP + Bearer token ──► FastAPI (:8000) ──► SQLAlchemy ──► SQLite
 ```
 
-- **Frontend (`frontend/`):** a Streamlit app. Streamlit runs the Python script on the server and sends the page to the browser, so the app calls the API from Python (server to server).
-  - `streamlit_app.py`: page layout and state, including the patient picker, form, chart and history.
-  - `api.py`: the only code that talks to the backend. It turns every failure into an `ApiError` with a kind (`network`, `validation` or `server`), so the page can show friendly messages.
-  - `components.py`: builds the summary band, stat cards and history table as HTML. All user-entered text is escaped.
-  - `charts.py`: the ECharts trend options.
-  - `styles.py`: the page CSS.
-  - `severity.py`: the 1–10 colour scale.
-  - `export.py`: CSV export.
-- **Backend (`backend/app/`):** each file has one job.
-  - `routes.py` handles HTTP only.
-  - `schemas.py` holds all validation rules (Pydantic).
-  - `services.py` holds the database queries and the trend calculation.
-  - `models.py` defines the table.
-  - `database.py` sets up the engine and session.
-  - `main.py` wires it together: CORS, error handlers and table creation on startup.
-- **After saving a symptom:**
-  1. The Save button turns into a disabled "Saving…" button, so the entry can't be sent twice.
-  2. The app sends `POST /api/symptoms`.
-  3. On success the form is cleared and the page reruns.
-  4. The rerun fetches the history and trends again, so the table, chart and summary update together.
+**Backend (`backend/app/`):**
+- `models.py`: the tables:
+  - `users`
+  - `sessions`
+  - `conditions`
+  - `symptom_logs`
+  - `medications`
+- `security.py`: password hashing, session tokens, and the `get_current_user` dependency.
+- `schemas.py`: all validation rules.
+- `auth_routes.py`: register, login, logout and "me".
+- `routes.py`: records, with an ownership check on every endpoint.
+- `services.py`: database work and analytics. It contains no HTTP code; its errors become 404 or 409 responses in `main.py`.
+- `report.py`: draws the PDF.
+
+**Frontend (`frontend/`):**
+- `streamlit_app.py`: shows only the login page until you're signed in, then the navigation.
+- `views/`: one module per page (login, dashboard, calendar, medications, conditions, report).
+- `api.py`: the only code that calls the backend. It turns every failure into an `ApiError` with a kind (`network`, `auth`, `validation`, `conflict`, `not_found` or `server`).
+- `state.py`: keeps the token in the session. If the API reports that the session has expired, it returns you to the login page.
+- `components.py`: builds HTML. All user text is escaped.
+- `charts.py`: ECharts options.
+- `progress.py`: monthly calculations.
+- `theme.py`: palettes and CSS.
+
+## Data model
+
+| Table | Key columns |
+|-------|-------------|
+| `users` | `patient_id` (unique, like `P001`), `email` (unique), `name`, `password_hash` |
+| `sessions` | `user_id`, `token_hash` (unique), `expires_at` |
+| `conditions` | `patient_id`, `name` (unique per patient) |
+| `symptom_logs` | `patient_id`, `description`, `severity` (1–10), `timestamp` (UTC), `condition_id`, `symptom_type`, `body_area`, `duration_minutes`, `notes`, `updated_at` |
+| `medications` | `patient_id`, `name`, `dose`, `taken_at` (UTC), `condition_id`, `notes` |
+
+**Constraints:**
+- CHECK constraints: severity from 1 to 10, no blank descriptions, and a duration of at least 0.
+- Foreign keys are switched on for SQLite.
+- Deleting a condition keeps its symptoms and doses; their link is set to NULL.
+- Indexes on `(patient_id, timestamp, id)` and `(patient_id, taken_at, id)` match the "one patient, oldest first" queries.
 
 ## Project structure
 
 ```
 healthtrack/
 ├── backend/
-│   ├── app/
-│   │   ├── main.py        # App setup, CORS, error handlers
-│   │   ├── database.py    # Engine, session, get_db dependency
-│   │   ├── models.py      # SymptomLog table, constraints, index
-│   │   ├── schemas.py     # Request/response validation
-│   │   ├── routes.py      # API endpoints
-│   │   └── services.py    # Queries and trend analytics
-│   ├── tests/             # API and analytics tests
-│   ├── seed.py            # Demo data
+│   ├── app/          # main, database, models, schemas, security, auth_routes, routes, services, report
+│   ├── tests/        # API, auth, records and analytics tests
+│   ├── seed.py       # fictional demo accounts and data
 │   └── requirements.txt
 ├── frontend/
-│   ├── streamlit_app.py   # Page layout and state
-│   ├── api.py             # Backend calls
-│   ├── components.py      # HTML for summary, stats and history
-│   ├── charts.py          # ECharts trend options
-│   ├── styles.py          # Page CSS
-│   ├── severity.py        # Severity colour scale
-│   ├── export.py          # CSV export
-│   ├── tests/             # UI and helper tests
+│   ├── streamlit_app.py
+│   ├── views/        # auth, dashboard, calendar_view, medications, conditions, report, entry_forms
+│   ├── api.py, state.py, components.py, charts.py, progress.py, theme.py, severity.py, export.py
+│   ├── tests/        # AppTest UI tests and unit tests
 │   └── requirements.txt
-├── .streamlit/config.toml # Theme, port, localhost-only
-├── requirements.txt       # Installs backend + frontend
-├── pytest.ini             # Runs all tests from the project root
-├── run.py                 # Sets up and starts both servers
-├── start-windows.bat      # Double-click launcher for Windows
-└── README.md
+├── .streamlit/config.toml   # light and dark themes, port, localhost only
+├── requirements.txt         # installs backend + frontend
+├── pytest.ini               # runs every test from the project root
+├── run.py                   # sets up and starts both servers
+└── start-windows.bat        # double-click launcher for Windows
 ```
 
 ## Setup
@@ -94,27 +119,36 @@ Requirements: Python 3.11 or newer. Node.js is not needed.
 
 ### Quick start (Windows)
 
-Double-click **`start-windows.bat`** in the project folder. It:
+Double-click **`start-windows.bat`**. It:
 1. creates `.venv` and installs everything
-2. loads the demo patients (skipping any that already have data)
-3. starts the API and the app
-4. opens http://localhost:8501
+2. creates the demo accounts
+3. prints the demo login
+4. starts both servers
+5. opens http://localhost:8501
 
 Close that window or press Ctrl+C in it to stop both servers.
 
-From a terminal, the same thing on any operating system is:
+The same thing on any operating system:
 
 ```powershell
 python run.py --seed
 ```
 
-Leave out `--seed` to start with your existing data only.
-- **Port already in use:** if port 8000 or 8501 is taken, for example by an earlier HealthTrack window, the launcher stops and tells you instead of starting a second copy.
+**Launcher behaviour:**
+- **Port already in use:** if port 8000 or 8501 is taken, for example by an earlier HealthTrack window, the launcher stops and tells you.
 - **API stops on its own:** the app keeps running and shows its connection error and Retry button.
 
-### Manual setup (two terminals)
+### Demo accounts
 
-From the project folder, set up once:
+The seed script creates `alex@healthtrack.test` (P001) and `sam@healthtrack.test` (P002), each with conditions, symptoms and medications.
+
+The demo password is not stored in the repository:
+- **If `HEALTHTRACK_DEMO_PASSWORD` is set:** the script uses it.
+- **Otherwise:** it generates a random password, saves it to `backend/demo_password.txt` (ignored by Git) and prints it.
+
+You can also register a new account on the login page.
+
+### Manual setup (two terminals)
 
 ```powershell
 python -m venv .venv
@@ -122,77 +156,69 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
-If activation fails with "running scripts is disabled on this system", run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and try again. On macOS or Linux, activate with `source .venv/bin/activate`.
-
-**Terminal 1, the API.** It runs at http://localhost:8000, with Swagger docs at http://localhost:8000/docs.
+If activation is blocked, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once. On macOS or Linux, activate with `source .venv/bin/activate`.
 
 ```powershell
 cd backend
+python seed.py
 uvicorn app.main:app --reload
 ```
 
-**Terminal 2, the app:** run this from the project folder, then open http://localhost:8501.
+The API is at http://localhost:8000, with Swagger docs at `/docs`.
+
+In a second terminal, from the project folder:
 
 ```powershell
 streamlit run frontend/streamlit_app.py
 ```
 
+### Upgrading from the earlier version
+
+This version adds tables and columns, and there is no migration tool. If `backend/healthtrack.db` was created by the first version, the API refuses to start and says so. Delete the file and run `python run.py --seed` again.
+
 ### Configuration
 
-Each setting has a default that works locally, so no `.env` file is needed.
+Every setting has a default that works locally, so no `.env` file is needed.
 
 | Variable | Default | Used by |
 |----------|---------|---------|
 | `DATABASE_URL` | `sqlite:///<backend folder>/healthtrack.db` | backend |
 | `FRONTEND_ORIGINS` | `http://localhost:8501,http://127.0.0.1:8501` | backend CORS |
 | `HEALTHTRACK_API_URL` | `http://localhost:8000` | frontend |
-
-## Database and seed data
-
-The table is created automatically when the backend starts. The database file `backend/healthtrack.db` is ignored by Git.
-
-To load demo data manually, run this from the `backend` folder with the virtual environment active:
-
-```powershell
-python seed.py
-```
-
-This adds 11 entries for `P001` and 6 for `P002`, all dated relative to today. The data includes several entries on the same day and one entry 45 days old, which shows the 30-day filtering.
-
-Running the script again skips any patient that already has records, so it never creates duplicates. To start over, stop the backend, delete `healthtrack.db`, and seed again.
-
-The API never seeds a new database by itself. Only `seed.py`, or the launcher's `--seed` option, adds demo data.
+| `HEALTHTRACK_DEMO_PASSWORD` | random, see above | seed script |
 
 ## API
 
+Every endpoint except register, login and health needs an `Authorization: Bearer <token>` header. Record endpoints return 403 for another patient's ID, and 404 for another patient's entries, doses or conditions.
+
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/api/symptoms` | Save a symptom. Returns `201` with `{ "message", "symptom" }`. |
-| `GET` | `/api/patients/{patient_id}/symptoms` | List one patient's symptoms, oldest first, with ties broken by `id`. Returns `[]` if there are none. |
-| `GET` | `/api/patients/{patient_id}/trends` | 30 daily entries `{ day, average_severity, entry_count }`, plus a `summary`. |
+| `POST` | `/api/auth/register` | Create an account. Returns `201` with `{ token, user }`. |
+| `POST` | `/api/auth/login` | Returns `{ token, user }`. A wrong email and a wrong password give the same 401 message. |
+| `POST` | `/api/auth/logout` | Ends the session (`204`). |
+| `GET` | `/api/auth/me` | The logged-in user. |
+| `POST` | `/api/symptoms` | Save a symptom, with optional details. Returns `201` with `{ message, symptom }`. |
+| `GET` | `/api/patients/{id}/symptoms` | Oldest first, ties broken by id. Optional `condition_id`, `start` and `end`. |
+| `PATCH` | `/api/symptoms/{id}` | Change only the fields sent. Sending `null` clears an optional field. |
+| `DELETE` | `/api/symptoms/{id}` | Delete an entry. |
+| `GET` | `/api/patients/{id}/trends` | Daily averages for `days` days (7–366, default 30) and a summary. Optional `condition_id`. |
+| `GET`, `POST` | `/api/conditions` | List or add conditions. A duplicate name, ignoring case, returns `409`. |
+| `DELETE` | `/api/conditions/{id}` | Delete a condition; linked records are kept. |
+| `GET`, `POST` | `/api/medications` | List doses (optional `start` and `end`) or log one. A time in the future is rejected. |
+| `DELETE` | `/api/medications/{id}` | Delete a dose. |
+| `GET` | `/api/patients/{id}/report` | PDF report. Optional `start`, `end` (up to one year; default the last 30 days) and `condition_id`. |
 | `GET` | `/api/health` | Health check. |
 
-The trends `summary` contains:
-- `total_logs`
-- `average_severity_30d` and `max_severity_30d`
-- `average_severity_7d` and `entries_7d`
-
-Example request:
-
-```json
-POST /api/symptoms
-{ "patient_id": "P001", "description": "Headache since morning", "severity": 6 }
-```
-
 **Validation rules:**
-- Patient ID: 1–20 letters, numbers, `-` or `_`, with surrounding spaces trimmed.
-- Description: required, not only whitespace, and at most 500 characters.
-- Severity: a JSON integer from 1 to 10. `6.5`, `6.0`, `true` and `"6"` are rejected.
-- Timestamp: the client cannot set it. The backend generates it.
+- **Severity:** a JSON integer from 1 to 10. `6.5`, `6.0`, `true` and `"6"` are rejected.
+- **Description:** required and at most 500 characters.
+- **Notes:** at most 1000 characters.
+- **Duration:** a whole number of minutes from 0 to 30 days.
+- **Symptom type and body area:** must come from fixed lists.
+- **Account email:** must be a valid email address.
+- **Account password:** at least 8 characters.
 
-**Error responses:**
-- **422 (invalid input):** `{ "detail": "...", "errors": [{ "field": "severity", "message": "..." }] }`
-- **500 (database failure):** a generic message. The real error is logged on the server and never returned to the client.
+Invalid input returns `422` with `{ "detail": "...", "errors": [{ "field", "message" }] }`. Database errors return a generic `500`, and the real error is only logged.
 
 ## Running the tests
 
@@ -203,108 +229,118 @@ pytest -v
 ```
 
 The tests never touch `healthtrack.db` and need no running server:
-- Backend tests use a fresh in-memory SQLite database for each test.
+- Backend tests use a fresh in-memory database for each test, with foreign keys on.
 - UI tests replace the API with an in-memory fake.
 
-**The 68 tests cover:**
-- **API (`backend/tests/test_symptoms.py`):**
-  - successful creation, with a server-generated timestamp
-  - every validation rule: empty or whitespace description, missing fields, invalid patient IDs, severity of 0, 11, negative, decimal, boolean or string, boundaries 1 and 10, oversized descriptions, malformed JSON
-  - the database CHECK constraint, by bypassing the API
-  - a generic 500 response on database failure
-  - five records with distinct timestamps
-  - sorting, including records inserted out of order and identical timestamps
-  - patient isolation and empty histories
-  - CORS only allowing the frontend origin
-- **Analytics (`backend/tests/test_analytics.py`):**
-  - daily averaging (6, 4 and 8 average to 6)
-  - rounding
-  - the exact 30-day window and its boundary
-  - days without records returned as `null`
-  - grouping by UTC date
-  - the 7-day window
-  - summary values and empty results
-- **UI (`frontend/tests/test_streamlit_app.py`, using Streamlit's `AppTest`):**
-  - the selected patient's record loads
-  - empty and whitespace submissions show errors and save nothing
-  - a valid save sends trimmed text, clears the form, refreshes the stats and history, and highlights the new row
-  - a failed save keeps the entered values
-  - a failed load shows Retry, and Retry recovers
-  - switching patient shows only that patient's data
-  - an invalid patient ID is rejected
-  - an empty patient shows empty states
-- **Components (`frontend/tests/test_components.py`):**
-  - HTML escaping of descriptions
-  - one date per day in the history
-  - the summary band, and the "time since" wording
-  - chart options keeping missing days as gaps
+**The 147 tests cover:**
+- **Accounts and security (`test_auth.py`):**
+  - registration and login
+  - salted hashes for passwords and tokens
+  - validation of registration details
+  - duplicate emails
+  - the same error for a wrong email and a wrong password
+  - every endpoint requiring login
+  - invalid and expired tokens
+  - logout
+  - patients unable to read or write each other's records
+- **Records (`test_records.py`):**
+  - the details fields and their validation
+  - linking only your own conditions
+  - partial edits, and invalid edits
+  - delete
+  - editing or deleting another patient's entry returning 404
+  - conditions: ordering, case-insensitive duplicates, and deleting a condition without losing its symptoms
+  - medications: the default time, rejecting future times, privacy
+  - the trend `days` range and condition filter
+  - the PDF report
+- **Original API rules (`test_symptoms.py`, `test_analytics.py`):**
+  - every severity and description rule
+  - the database CHECK constraint
+  - the generic 500 response
+  - sorting
+  - the 30-day and 7-day analytics with gaps and UTC days
+  - CORS
+- **UI (`test_streamlit_app.py`, `test_views.py`):**
+  - the login page, a wrong password, a successful login
+  - registration checks
+  - the dashboard record
+  - empty and failed saves keeping your values
+  - saving with details clearing the form and highlighting the new row
+  - Retry after a load failure
+  - the condition filter
+  - an expired session returning you to login
+  - logout
+  - the calendar, conditions, medications and report pages
+- **Units (`test_components.py`):**
+  - HTML escaping and tags
+  - the chart, calendar and monthly options
+  - monthly progress across a year boundary
+  - the progress sentence
+  - palette contrast (4.5:1 or better in both themes, and on every severity chip)
   - CSS that Streamlit's sanitiser won't strip
-  - CSV escaping and formula protection
+  - CSV export
 
 ## Key technical decisions
 
-- **SQLite:** zero setup, a single file, and it persists across restarts. It's enough for one user running the app locally. SQLAlchemy keeps the code portable if the database changes later.
-- **FastAPI:** request validation comes from Pydantic type hints, error responses are consistent, and Swagger docs are generated automatically, with little boilerplate.
-- **SQLAlchemy:**
-  - All queries are parameterised, so user input never becomes SQL text.
-  - The model declares CHECK constraints (severity from 1 to 10, no blank text) and an index on `(patient_id, timestamp, id)`. The index matches the "one patient, oldest first" query.
-  - Tables are created with `create_all()`. For a single table, migrations (Alembic) would add more setup than value.
-- **Streamlit for the frontend:**
-  - The frontend was first built with React and Vite (the earlier commits are in the git history). I replaced it with Streamlit so the whole project is Python, with one dependency list and one virtual environment, and no Node.js setup.
-  - The trade-off is less control over the UI. Every interaction reruns the script, so the app keeps state (form values, the "saving" flag, the selected patient) in `st.session_state`.
-  - Streamlit's standard widgets are used for input: the form, patient picker, range toggle and search. The summary band, stat cards and history table are custom HTML and CSS, built by small functions in `components.py` that can be unit-tested.
-  - Streamlit sanitises HTML. It strips inline `<svg>` and drops a style block containing `<` followed by a letter. So the CSS avoids both, and a test guards against reintroducing them.
-- **Keeping the API separate from Streamlit:** Streamlit could read SQLite directly, but going through the API means:
-  - the validation, error handling and tests for the data rules stay in one place
-  - any other client would get the same behaviour
-- **Validation in both places:**
-  - The Streamlit page checks input before sending, for quick feedback.
-  - The API is the actual safeguard, because it can be called without the UI.
-  - Severity uses Pydantic's strict mode, so `true` or `6.0` can't quietly become `1` or `6`.
-- **UTC everywhere:**
-  - The backend creates timestamps in UTC and returns them with a `Z` suffix. SQLite stores no timezone, so the response schema re-attaches UTC.
-  - The table shows times in the computer's local timezone.
-  - The chart groups by UTC calendar date. For someone far from UTC, an entry late in the evening can count toward the next day on the chart. That is a deliberate, documented simplification.
-- **Separate analytics function:**
-  - `calculate_daily_averages()` in `services.py` is a pure function: it takes logs and an end date, and returns 30 daily entries. That keeps it easy to unit-test with fixed dates.
-  - Days without entries return `null`, not `0`, because zero would read as "no symptoms", which is a different claim than "nothing recorded".
-  - ECharts draws `null` days as gaps (`connectNulls: false`). `showAllSymbol` keeps isolated days visible, because by default ECharts hides points that fall between axis labels.
-  - The summary averages individual entries, not the daily averages, so a day with three entries counts three times.
-- **No stale data when switching patients:** each rerun fetches the selected patient's data fresh, and nothing is cached between patients.
-- **No double saves:** once Save is clicked, the button is disabled until the request finishes. On success the form is cleared, so a repeated click has nothing left to send.
-- **Colour and type:**
-  - The severity scale runs from soft yellow to deep red, getting darker at every step, so a higher number always looks heavier. It's in the same family as ColorBrewer's YlOrRd scale, and it reads at a glance as a pain scale.
-  - The same scale colours the selector, chips, stat bars, gauge and chart line.
-  - Every chip and button shows the number, so meaning never depends on colour alone.
-  - Each step's text colour was checked for at least 4.5:1 contrast.
-  - Deep sea-teal is used for the summary band and buttons.
-  - The font is Atkinson Hyperlegible Next, which was designed for readers with low vision. It loads from Google Fonts, so it needs internet access and Google sees the request. Offline, the app falls back to the default font.
-- **Motion:**
-  - Sections ease in, the gauge and bars fill, the chart draws itself, and a saved row flashes.
-  - All of this is switched off when the operating system's "reduce motion" setting is on.
-- **No authentication:** it was out of scope for the assessment. Adding it properly would mean accounts, sessions or tokens, and per-patient authorisation. That is a big piece of work, and a half-built version would give a false sense of security.
-- **Plain text output and safe exports:**
-  - Descriptions are shown as plain text (Streamlit's dataframe doesn't render HTML).
-  - The CSV export puts a `'` before any value starting with `=`, `+`, `-` or `@`, so spreadsheet apps can't run it as a formula.
-- **Localhost only:** both servers listen only on this computer. Streamlit's default would also expose the app to the local network.
+- **SQLite and SQLAlchemy:**
+  - SQLite needs zero setup and persists in one file, which suits one local user.
+  - SQLAlchemy keeps queries parameterised and portable.
+  - Foreign keys are switched on per connection, because SQLite ignores them by default.
+- **FastAPI and Pydantic:** validation comes from type hints, errors are consistent, and the Swagger docs are generated automatically.
+- **Accounts:**
+  - **Passwords:** hashed with salted `scrypt` from Python's standard library. It is memory-hard, which makes guessing passwords slow, and it adds no new dependency.
+  - **Sessions:** each session is a random token. Only its SHA-256 hash is stored, so a leaked database does not leak live sessions, and sessions expire after 12 hours.
+  - **Failed logins:**
+    - A wrong email and a wrong password give the same message.
+    - An unknown email still runs a password check, so response time doesn't reveal which emails are registered.
+- **Authorisation:**
+  - The patient ID in a URL or request body must belong to the logged-in user.
+  - Entries, doses and conditions are looked up together with their owner. Someone else's record is a plain 404, so the API doesn't confirm that it exists.
+- **Streamlit frontend:**
+  - The first frontend was React and Vite (it's in the git history). It was replaced with Streamlit, so the whole project is Python, with one dependency list.
+  - Each page is a module in `views/`.
+  - State lives in `st.session_state`.
+  - Custom HTML and CSS are used where Streamlit's widgets look generic.
+- **Validation in two places:** the pages check input for quick feedback, and the API is the real safeguard.
+- **UTC:**
+  - Timestamps are stored and returned in UTC.
+  - Lists show local time.
+  - Charts, the calendar and reports group by UTC calendar day, and say so.
+- **Analytics as pure functions:**
+  - `calculate_daily_averages` returns `null` for days with no entries, so the charts show gaps instead of zeros.
+  - Monthly progress is in `progress.py`. It only states facts ("down 1.4 from 5.6 last month") and never gives advice.
+- **PDF on the server:**
+  - `fpdf2` draws the report, including its chart, without a plotting library.
+  - The download button only requests the PDF when it's clicked.
+- **Colour:**
+  - Severity uses one light-to-dark yellow-to-red scale everywhere, and the number is always shown.
+  - Purple palettes for light and dark mode.
+  - Tests enforce 4.5:1 text contrast, including the dark-mode button text, which is dark because white on light purple measured 2.6:1.
+- **Security basics:**
+  - CORS is limited to the Streamlit origin.
+  - Both servers listen only on localhost.
+  - User text is always HTML-escaped.
+  - The CSV export protects against spreadsheet formulas.
+  - No secrets or fixed passwords are in the repository.
 
 ## Assumptions and limitations
 
-- **Deviation from the brief:** the assessment brief specified a React + Vite + Tailwind + Recharts frontend. This version uses Streamlit instead (see Key technical decisions), and the React version remains in the git history.
-- Patient IDs are case-sensitive: `P001` and `p001` are different patients.
-- Records can't be edited or deleted through the app.
-- The chart and the 30-day statistics use UTC calendar days (see above).
-- SQLite with a single file is fine for one local user, but it isn't designed for many concurrent writers.
-- The history scrolls inside its own box. The box starts at the bottom, so the newest entries are in view.
+- **Deviations from the assessment brief:**
+  - The brief specified a React, Vite, Tailwind and Recharts frontend, and said **not** to build login. This version uses Streamlit and has accounts.
+  - Both changes were made at my request, after the required features were complete. The React version is in the git history.
+- **Sessions:** refreshing the browser logs you out, because Streamlit keeps the token in session state rather than a cookie.
+- **Login protection:** there is no rate limiting or account lockout, and no password reset or email verification.
+- **Schema changes:** there are no migrations. The schema is created with `create_all()`, and an old database is detected and rejected with instructions.
+- **Report fonts:** the PDF uses built-in fonts. Characters outside Latin-1 (for example emoji) are replaced with `?`.
+- **Fonts in the app:** the app font loads from Google Fonts. Offline, it falls back to the default font.
+- **Dates:** the calendar and charts use UTC days.
 
 ### Before production use
 
-- Authentication, plus authorisation that ties each patient to their own records only.
-- HTTPS, encryption at rest, audit logging, and compliance review (for example HIPAA or GDPR, depending on the region).
-- A server database such as PostgreSQL, with migrations (Alembic).
-- Rate limiting, structured logging and monitoring.
-- Real configuration management for secrets and allowed origins.
-- End-to-end browser tests in CI.
+- HTTPS, secure cookies or token storage, rate limiting, account lockout, password reset and email verification.
+- Encryption at rest, audit logging, data export and deletion for patients, and compliance review (for example HIPAA or GDPR).
+- PostgreSQL with Alembic migrations.
+- Structured logging, monitoring, and end-to-end tests in CI.
 
 ## AI usage
 
@@ -313,47 +349,53 @@ AI assistance was permitted for this assessment. This section records how it was
 **Tool:** Claude Code (Anthropic), running in a cloud session.
 
 **What the AI did:**
-- Proposed the architecture and the phased plan.
-- Wrote the backend: models, schemas, routes, services and seed script.
-- Wrote all the tests.
-- Wrote the first frontend in React, its later redesign, and then the Streamlit replacement.
-- Wrote the launcher and this README.
-- Made the Git commits in that session, so they are authored as "Claude".
+- Proposed the architecture and the plan.
+- Wrote the backend, the seed script, all tests, both frontends (React, then Streamlit), the launcher and this README.
+- Made the Git commits, so they are authored as "Claude".
 
 **Changes made at my request after reviewing earlier versions:**
-- Replaced the dashboard's original look with a less templated design.
-- Added more interactivity: chart range, search, and save feedback.
-- Replaced the React frontend with Streamlit.
-- Asked for a better-looking, more dynamic Streamlit UI and a better colour palette. This led to the summary band, the custom history and stat cards, the ECharts chart, and the yellow-to-red scale.
+- A less templated design, and more interactivity.
+- Replacing React with Streamlit.
+- A better-looking UI and colour palette.
+- Login, several conditions per patient, a progress calendar, light and dark themes, purple instead of green, editing and deleting entries, richer entry details, a medication log and a doctor report.
 
-**Bugs found while running it on Windows:**
-- The Vite dev server silently moved to port 5174 when 5173 was busy, so CORS blocked every request. Vite was pinned to 5173, and later the launcher was made to stop with a clear message when a port is busy.
+**Found while running on Windows:** the Vite dev server moved to port 5174 when 5173 was busy, so CORS blocked every request. It was fixed then; the React frontend has since been replaced.
 
 **Bugs found and fixed by the AI during its own checks:**
-- Malformed JSON was reported with a character position as the field name. It now reports `body`.
-- One analytics test used the wrong window boundary date. The test was fixed; the code was correct.
-- In the first Streamlit chart (Altair), points were joined across days with no entries. pandas represents missing values as `NaN`, not `None`, so gap detection never matched. That chart was later replaced by ECharts, which handles `null` gaps natively.
-- In the first Streamlit version, the history table's height hid the newest entry.
-- In the restyled version, no custom CSS took effect at all. A probe app showed that Streamlit drops a style block containing `<` followed by a letter (from the `@property` syntax), and strips inline SVG. The CSS was rewritten without either, with a test to prevent regressions.
-- ECharts hid 7 of 9 chart points (its default for crowded category axes). This was fixed with `showAllSymbol`.
-- Numbers on the severity buttons were clipped to an ellipsis by default padding. This was fixed in CSS.
-- The launcher stopped the whole app when the API stopped, so the app's error handling could never be seen. It now keeps the app running and prints a warning.
-- Streamlit listened on all network interfaces by default. It is now restricted to localhost.
-- The test client dependency was switched from `httpx` to `httpx2` after a deprecation warning from Starlette.
+- **Earlier versions:**
+  - malformed JSON reported a character position as the field name
+  - pandas `NaN` broke chart gaps
+  - the history table hid the newest row
+  - custom CSS was silently dropped by Streamlit's sanitiser
+  - ECharts hid most points by default
+  - severity numbers were clipped on narrow buttons
+  - the launcher stopped the app when the API stopped
+- **This version:**
+  - The test fixture inserted a symptom before its user when foreign keys were on.
+  - The PDF download failed because Streamlit runs a deferred download outside the user's session, so the token is now captured when the page renders.
+  - The condition filter showed nothing selected, because `None` can't be a selected pill.
+  - Dark-mode primary buttons had white text at 2.6:1 contrast.
 
 **Verification that actually ran (by the AI, on Linux in the cloud session, not on Windows):**
-- `pytest`: 68 passed (51 backend, 17 frontend).
-- **Mutation check:** removing `strict=True` from severity made the strict-type tests fail, which confirms they check something real.
-- **Launcher on a clean copy (no `.venv`, no database):** it installed everything, seeded the data and started both servers. Ctrl+C stopped both, and a second start was refused while a port was busy.
-- **Browser checks with Playwright against the running app (final version):**
-  - a save: the form cleared, the stats became 12 entries, a 5.5 average and a highest of 9, the gauge showed 9, and the new row was highlighted
-  - HTML in a description shown as plain text
-  - the CSV download, with all 12 rows
-  - switching to P002 with no P001 rows shown
-  - with the backend stopped: a load error with Retry, no stale rows, and data still present once the backend restarted
-  - no horizontal overflow at a 390 px mobile width
-  - the chart showing every recorded day, with gaps between them
-- Earlier versions also had curl checks: 201 for a valid POST, 422 for invalid input, and data still present after a backend restart.
+- `pytest`: 147 passed (105 backend, 42 frontend).
+- **Mutation check:** removing the ownership check made the two isolation tests fail.
+- **Fresh `git clone`:**
+  - the launcher installed everything, seeded both demo accounts and started both servers
+  - the tests passed there
+  - Ctrl+C stopped both servers
+- **Playwright browser flow on that clone, as a new user:**
+  1. registration, including the weak-password message
+  2. adding a condition
+  3. saving an entry with all details, and the highlighted row
+  4. editing it in the dialog
+  5. logging a dose
+  6. downloading the PDF
+  7. deleting the entry after confirmation
+  8. logging out
+- **Demo account check:** the demo account Sam saw only Sam's own entries.
+- **Dark mode:** screenshots in both themes, and the computed button colours checked.
+- **PDF:** the demo report was rendered to an image and checked visually.
+- **Old database:** a database from the first version was rejected at startup with the expected message.
 
 **My own contributions and review (to be completed by me):**
 - [ ] Which files I reviewed line by line:
