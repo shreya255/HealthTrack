@@ -1,4 +1,4 @@
-"""Set up and start HealthTrack locally (backend and frontend together).
+"""Set up and start HealthTrack locally (API and Streamlit app together).
 
 Usage, from this folder:  python run.py          (start with the current data)
                           python run.py --seed   (also load the demo patients)
@@ -7,7 +7,6 @@ Press Ctrl+C to stop both servers.
 
 import argparse
 import os
-import shutil
 import signal
 import socket
 import subprocess
@@ -18,11 +17,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 BACKEND = ROOT / "backend"
-FRONTEND = ROOT / "frontend"
-VENV_PYTHON = BACKEND / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-BACKEND_PORT = 8000
-FRONTEND_PORT = 5173
-APP_URL = f"http://localhost:{FRONTEND_PORT}"
+VENV_PYTHON = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+API_PORT = 8000
+APP_PORT = 8501
+APP_URL = f"http://localhost:{APP_PORT}"
 
 
 def run_step(command: list, cwd: Path) -> None:
@@ -55,71 +53,65 @@ def stop_server(process: subprocess.Popen) -> None:
     if process.poll() is not None:
         return
     if os.name == "nt":
-        # npm runs Vite as a child process; /T stops the whole tree so port 5173 is freed.
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
     else:
         os.killpg(process.pid, signal.SIGTERM)
     process.wait(timeout=10)
 
 
-def check_requirements() -> str:
+def check_requirements() -> None:
     if sys.version_info < (3, 11):
         sys.exit("Python 3.11 or newer is required.")
-    npm = shutil.which("npm")
-    if npm is None:
-        sys.exit("npm was not found. Install Node.js 20.19+ or 22.12+ and open a new terminal.")
-    for port in (BACKEND_PORT, FRONTEND_PORT):
+    for port in (API_PORT, APP_PORT):
         if port_in_use(port):
             sys.exit(
                 f"Port {port} is already in use, probably by an earlier HealthTrack window. "
                 "Close that window (or press Ctrl+C in it) and run this again."
             )
-    return npm
 
 
-def install_dependencies(npm: str, seed: bool) -> None:
+def install_dependencies(seed: bool) -> None:
     if not VENV_PYTHON.exists():
-        run_step([sys.executable, "-m", "venv", ".venv"], BACKEND)
+        run_step([sys.executable, "-m", "venv", ".venv"], ROOT)
     run_step(
         [VENV_PYTHON, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", "-r", "requirements.txt"],
-        BACKEND,
+        ROOT,
     )
     if seed:
         run_step([VENV_PYTHON, "seed.py"], BACKEND)
-    if not (FRONTEND / "node_modules").exists():
-        run_step([npm, "install"], FRONTEND)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Start the HealthTrack backend and frontend.")
+    parser = argparse.ArgumentParser(description="Start the HealthTrack API and Streamlit app.")
     parser.add_argument("--seed", action="store_true", help="load fictional demo data for P001 and P002")
     parser.add_argument("--no-browser", action="store_true", help="do not open the browser")
     args = parser.parse_args()
 
-    npm = check_requirements()
+    check_requirements()
     try:
-        install_dependencies(npm, args.seed)
+        install_dependencies(args.seed)
     except subprocess.CalledProcessError:
         sys.exit("\nSetup failed. The error is shown above.")
 
-    backend = start_server(
-        [VENV_PYTHON, "-m", "uvicorn", "app.main:app", "--port", str(BACKEND_PORT)], BACKEND
+    api = start_server([VENV_PYTHON, "-m", "uvicorn", "app.main:app", "--port", str(API_PORT)], BACKEND)
+    app = start_server(
+        [VENV_PYTHON, "-m", "streamlit", "run", "frontend/streamlit_app.py", "--server.headless", "true"],
+        ROOT,
     )
-    frontend = start_server([npm, "run", "dev"], FRONTEND)
     try:
-        if not (wait_for_port(BACKEND_PORT) and wait_for_port(FRONTEND_PORT)):
+        if not (wait_for_port(API_PORT) and wait_for_port(APP_PORT)):
             sys.exit("A server did not start. Check the messages above.")
         print(f"\nHealthTrack is running at {APP_URL}  (press Ctrl+C to stop)\n")
         if not args.no_browser:
             webbrowser.open(APP_URL)
-        while backend.poll() is None and frontend.poll() is None:
+        while api.poll() is None and app.poll() is None:
             time.sleep(1)
         print("\nA server stopped unexpectedly. Check the messages above.")
     except KeyboardInterrupt:
         print("\nStopping HealthTrack...")
     finally:
-        stop_server(frontend)
-        stop_server(backend)
+        stop_server(app)
+        stop_server(api)
 
 
 if __name__ == "__main__":

@@ -11,10 +11,6 @@ venv/
 .env
 .env.*
 
-# Frontend
-node_modules/
-dist/
-
 # Editors and OS
 .vscode/
 .idea/
