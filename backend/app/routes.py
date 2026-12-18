@@ -8,6 +8,7 @@ from app.schemas import (
     SymptomCreate,
     SymptomCreatedResponse,
     SymptomRead,
+    TrendResponse,
     is_valid_patient_id,
 )
 
@@ -29,3 +30,8 @@ def submit_symptom(symptom_data: SymptomCreate, db: Session = Depends(get_db)):
 @router.get("/patients/{patient_id}/symptoms", response_model=list[SymptomRead])
 def list_patient_symptoms(patient_id: str = Depends(valid_patient_id), db: Session = Depends(get_db)):
     return services.get_patient_symptoms(db, patient_id)
+
+
+@router.get("/patients/{patient_id}/trends", response_model=TrendResponse)
+def read_patient_trends(patient_id: str = Depends(valid_patient_id), db: Session = Depends(get_db)):
+    return services.get_patient_trends(db, patient_id)

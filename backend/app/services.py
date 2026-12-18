@@ -1,4 +1,7 @@
-from sqlalchemy import select
+from collections import defaultdict
+from datetime import date, datetime, time, timedelta, timezone
+
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -26,3 +29,68 @@ def get_patient_symptoms(db: Session, patient_id: str) -> list[SymptomLog]:
         .order_by(SymptomLog.timestamp, SymptomLog.id)
     )
     return list(db.scalars(query))
+
+
+TREND_DAYS = 30
+
+
+def to_utc_date(timestamp: datetime) -> date:
+    # SQLite returns naive datetimes; they were stored in UTC.
+    if timestamp.tzinfo is None:
+        return timestamp.date()
+    return timestamp.astimezone(timezone.utc).date()
+
+
+def calculate_daily_averages(logs: list[SymptomLog], end_date: date, days: int = TREND_DAYS) -> list[dict]:
+    """One entry per calendar day in the window; days without logs get None, not 0."""
+    start_date = end_date - timedelta(days=days - 1)
+    severities_by_day: dict[date, list[int]] = defaultdict(list)
+    for log in logs:
+        log_date = to_utc_date(log.timestamp)
+        if start_date <= log_date <= end_date:
+            severities_by_day[log_date].append(log.severity)
+
+    daily_averages = []
+    for offset in range(days):
+        day = start_date + timedelta(days=offset)
+        severities = severities_by_day.get(day, [])
+        average = round(sum(severities) / len(severities), 1) if severities else None
+        daily_averages.append({"day": day, "average_severity": average, "entry_count": len(severities)})
+    return daily_averages
+
+
+def get_patient_trends(db: Session, patient_id: str, end_date: date | None = None) -> dict:
+    end_date = end_date or datetime.now(timezone.utc).date()
+    start_date = end_date - timedelta(days=TREND_DAYS - 1)
+    window_start = datetime.combine(start_date, time.min, tzinfo=timezone.utc)
+
+    recent_logs = list(
+        db.scalars(
+            select(SymptomLog).where(
+                SymptomLog.patient_id == patient_id, SymptomLog.timestamp >= window_start
+            )
+        )
+    )
+    daily_averages = calculate_daily_averages(recent_logs, end_date)
+    # Filtering again keeps the summary consistent with the chart if a log is
+    # dated after end_date.
+    window_severities = [
+        log.severity for log in recent_logs if start_date <= to_utc_date(log.timestamp) <= end_date
+    ]
+    total_logs = db.scalar(
+        select(func.count()).select_from(SymptomLog).where(SymptomLog.patient_id == patient_id)
+    )
+
+    return {
+        "patient_id": patient_id,
+        "start_date": start_date,
+        "end_date": end_date,
+        "days": daily_averages,
+        "summary": {
+            "total_logs": total_logs,
+            "average_severity_30d": (
+                round(sum(window_severities) / len(window_severities), 1) if window_severities else None
+            ),
+            "max_severity_30d": max(window_severities, default=None),
+        },
+    }
