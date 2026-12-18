@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app import services
-from app.models import SymptomLog
+from app.models import SymptomLog, User
 
 VALID_PAYLOAD = {"patient_id": "P001", "description": "Headache since morning", "severity": 6}
 
@@ -136,6 +136,9 @@ def test_database_failure_returns_generic_500(client, monkeypatch):
 
 @pytest.mark.parametrize("severity", [0, 11])
 def test_database_constraint_rejects_out_of_range_severity(db_session, severity):
+    # The patient must exist, so the only thing wrong with this row is the severity.
+    db_session.add(User(patient_id="P001", email="p1@example.com", name="P1", password_hash="x"))
+    db_session.commit()
     db_session.add(SymptomLog(patient_id="P001", description="Bypassing the API", severity=severity))
 
     with pytest.raises(IntegrityError):
@@ -177,17 +180,17 @@ def test_identical_timestamps_are_sorted_by_id(client, add_symptom):
     assert [s["id"] for s in symptoms] == [first.id, second.id]
 
 
-def test_only_the_requested_patients_records_are_returned(client):
+def test_only_the_requested_patients_records_are_returned(client, other_client):
     post_symptom(client, patient_id="P001", description="P001 headache")
-    post_symptom(client, patient_id="P002", description="P002 nausea")
+    post_symptom(other_client, patient_id="P002", description="P002 nausea")
 
-    symptoms = client.get("/api/patients/P002/symptoms").json()
+    symptoms = other_client.get("/api/patients/P002/symptoms").json()
 
     assert [s["description"] for s in symptoms] == ["P002 nausea"]
 
 
 def test_patient_without_records_gets_empty_list(client):
-    response = client.get("/api/patients/P999/symptoms")
+    response = client.get("/api/patients/P001/symptoms")
 
     assert response.status_code == 200
     assert response.json() == []
