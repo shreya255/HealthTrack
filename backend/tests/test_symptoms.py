@@ -1,9 +1,10 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from app import services
+from app.models import SymptomLog
 
 VALID_PAYLOAD = {"patient_id": "P001", "description": "Headache since morning", "severity": 6}
 
@@ -69,6 +70,24 @@ def test_description_at_max_length_is_accepted(client):
         ({"severity": "6"}, "severity"),
         ({"severity": None}, "severity"),
     ],
+    ids=[
+        "empty-description",
+        "whitespace-description",
+        "too-long-description",
+        "empty-patient-id",
+        "whitespace-patient-id",
+        "patient-id-with-symbols",
+        "too-long-patient-id",
+        "numeric-patient-id",
+        "severity-0",
+        "severity-11",
+        "negative-severity",
+        "decimal-severity",
+        "whole-float-severity",
+        "boolean-severity",
+        "string-severity",
+        "null-severity",
+    ],
 )
 def test_invalid_values_are_rejected(client, overrides, field):
     response = post_symptom(client, **overrides)
@@ -113,6 +132,14 @@ def test_database_failure_returns_generic_500(client, monkeypatch):
     assert response.status_code == 500
     assert response.json() == {"detail": "A database error occurred. Please try again later."}
     assert "disk I/O" not in response.text
+
+
+@pytest.mark.parametrize("severity", [0, 11])
+def test_database_constraint_rejects_out_of_range_severity(db_session, severity):
+    db_session.add(SymptomLog(patient_id="P001", description="Bypassing the API", severity=severity))
+
+    with pytest.raises(IntegrityError):
+        db_session.commit()
 
 
 def test_retrieves_five_records_with_distinct_timestamps(client, add_symptom):
