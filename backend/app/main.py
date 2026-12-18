@@ -11,9 +11,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.database import Base, engine
 from app.routes import router
 
-# Comma-separated list of browser origins allowed to call the API.
+# Comma-separated list of browser origins allowed to call the API. The
+# Streamlit frontend calls the API from its own server, so CORS does not apply
+# to it; this list stops scripts on other websites from calling the API.
 FRONTEND_ORIGINS = os.getenv(
-    "FRONTEND_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"
+    "FRONTEND_ORIGINS", "http://localhost:8501,http://127.0.0.1:8501"
 ).split(",")
 
 logger = logging.getLogger("healthtrack")

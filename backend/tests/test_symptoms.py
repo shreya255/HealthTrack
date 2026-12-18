@@ -203,9 +203,9 @@ def test_invalid_patient_id_in_url_is_rejected(client):
 @pytest.mark.parametrize(
     ("origin", "allowed"),
     [
-        ("http://localhost:5173", True),
-        ("http://127.0.0.1:5173", True),
-        ("http://localhost:5174", False),
+        ("http://localhost:8501", True),
+        ("http://127.0.0.1:8501", True),
+        ("http://localhost:5173", False),
         ("https://example.com", False),
     ],
 )

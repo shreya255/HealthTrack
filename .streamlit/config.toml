@@ -1,0 +1,22 @@
+[theme]
+base = "light"
+# Atkinson Hyperlegible was designed for readers with low vision.
+font = "Atkinson Hyperlegible Next:https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&display=swap"
+primaryColor = "#0f7480"
+backgroundColor = "#f4f7f8"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#13233a"
+borderColor = "#dfe7ea"
+baseRadius = "small"
+
+[server]
+port = 8501
+# Only reachable from this computer, not from the local network.
+address = "localhost"
+
+[client]
+# Hide Streamlit's developer toolbar (Deploy button and menu).
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
