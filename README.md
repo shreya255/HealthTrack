@@ -8,39 +8,52 @@ It was built as a take-home assessment. All patient data is fictional.
 
 ## Features
 
-- Record a symptom with a description and a severity from 1 (mild) to 10 (severe).
-- Symptom history table, oldest entry first, with the numeric severity always shown next to a colour indicator.
-- Line chart of the daily average severity over the last 30 days. Days without entries are gaps, not zeros.
-- Summary of total logs, plus the average and highest severity over the last 30 days. All values are calculated from stored records.
+- Record a symptom with a description and a severity from 1 (mild) to 10 (severe), picked on a colour scale.
+- A patient summary band showing the latest severity as a ring gauge and how long ago the last entry was logged.
+- Symptom history table, oldest entry first, with the number always shown on a colour-coded severity chip. The newest entry is in view, and a just-saved entry is briefly highlighted.
+- Search the history, and export it as CSV.
+- Animated line chart of the daily average severity, with a 7, 14 or 30-day range. Days without entries are gaps, not zeros.
+- Summary of total entries, plus the average and highest severity over the last 30 days. All values come from stored records.
+- A factual 7-day sentence, for example "Your average recorded severity over the last 7 days was 4.2, from 3 entries."
 - Switch between patients (for example `P001` and `P002`) without seeing the previous patient's data.
 - Validation on both frontend and backend, with readable error messages.
-- Loading, success, empty and error states, with a retry button when data fails to load.
-- CSV export of a patient's history.
+- Loading, success, empty and error states, with a Retry button when data fails to load.
 
 ## Technology stack
 
 | Layer    | Tools |
 |----------|-------|
-| Frontend | React 19, Vite 8, Tailwind CSS 4, Recharts 3, Lucide icons, native `fetch` |
+| Frontend | Streamlit 1.68 (including its built-in ECharts chart), requests, custom HTML/CSS |
 | Backend  | Python 3.11+, FastAPI, SQLAlchemy 2, Pydantic 2, Uvicorn |
 | Database | SQLite (a single file, `backend/healthtrack.db`) |
-| Testing  | Pytest with FastAPI's `TestClient`, using an in-memory SQLite database |
+| Testing  | Pytest, FastAPI's `TestClient`, Streamlit's `AppTest` |
 
 ## Architecture
 
 ```
-Browser (React, :5173) ── fetch / JSON ──► FastAPI (:8000) ──► SQLAlchemy ──► SQLite
+Browser ──► Streamlit app (:8501) ── HTTP / JSON ──► FastAPI (:8000) ──► SQLAlchemy ──► SQLite
 ```
 
-- **Frontend:** `App.jsx` holds the selected patient and the loaded data. It renders four components: `SummaryCards`, `SymptomForm`, `SeverityChart` and `SymptomTable`. Only `services/api.js` talks to the backend, and it turns every failure into an `ApiError` with a type (`network`, `validation` or `server`), so components can show friendly messages.
-- **Backend:** each file has one job.
+- **Frontend (`frontend/`):** a Streamlit app. Streamlit runs the Python script on the server and sends the page to the browser, so the app calls the API from Python (server to server).
+  - `streamlit_app.py`: page layout and state, including the patient picker, form, chart and history.
+  - `api.py`: the only code that talks to the backend. It turns every failure into an `ApiError` with a kind (`network`, `validation` or `server`), so the page can show friendly messages.
+  - `components.py`: builds the summary band, stat cards and history table as HTML. All user-entered text is escaped.
+  - `charts.py`: the ECharts trend options.
+  - `styles.py`: the page CSS.
+  - `severity.py`: the 1–10 colour scale.
+  - `export.py`: CSV export.
+- **Backend (`backend/app/`):** each file has one job.
   - `routes.py` handles HTTP only.
   - `schemas.py` holds all validation rules (Pydantic).
   - `services.py` holds the database queries and the trend calculation.
   - `models.py` defines the table.
   - `database.py` sets up the engine and session.
   - `main.py` wires it together: CORS, error handlers and table creation on startup.
-- **Data flow after saving a symptom:** the form sends `POST /api/symptoms`. On success it calls `onSaved`, which makes `App` fetch the history and the trends again, so the table, chart and summary all update together.
+- **After saving a symptom:**
+  1. The Save button turns into a disabled "Saving…" button, so the entry can't be sent twice.
+  2. The app sends `POST /api/symptoms`.
+  3. On success the form is cleared and the page reruns.
+  4. The rerun fetches the history and trends again, so the table, chart and summary update together.
 
 ## Project structure
 
@@ -54,65 +67,73 @@ healthtrack/
 │   │   ├── schemas.py     # Request/response validation
 │   │   ├── routes.py      # API endpoints
 │   │   └── services.py    # Queries and trend analytics
-│   ├── tests/
-│   │   ├── conftest.py
-│   │   ├── test_symptoms.py
-│   │   └── test_analytics.py
-│   ├── seed.py
-│   ├── pytest.ini
+│   ├── tests/             # API and analytics tests
+│   ├── seed.py            # Demo data
 │   └── requirements.txt
 ├── frontend/
-│   ├── src/
-│   │   ├── components/    # SummaryCards, SymptomForm, SeverityChart, SymptomTable
-│   │   ├── services/      # api.js (backend calls), exportCsv.js
-│   │   ├── App.jsx
-│   │   ├── main.jsx
-│   │   └── index.css
-│   ├── index.html
-│   ├── package.json
-│   └── vite.config.js
+│   ├── streamlit_app.py   # Page layout and state
+│   ├── api.py             # Backend calls
+│   ├── components.py      # HTML for summary, stats and history
+│   ├── charts.py          # ECharts trend options
+│   ├── styles.py          # Page CSS
+│   ├── severity.py        # Severity colour scale
+│   ├── export.py          # CSV export
+│   ├── tests/             # UI and helper tests
+│   └── requirements.txt
+├── .streamlit/config.toml # Theme, port, localhost-only
+├── requirements.txt       # Installs backend + frontend
+├── pytest.ini             # Runs all tests from the project root
+├── run.py                 # Sets up and starts both servers
+├── start-windows.bat      # Double-click launcher for Windows
 └── README.md
 ```
 
-Small differences from the suggested structure:
-- `index.html` is required by Vite.
-- `pytest.ini` lets `pytest` import the `app` package.
-- `exportCsv.js` holds the optional CSV feature.
-- Tailwind 4 needs no config file.
+## Setup
 
-## Setup (Windows, PowerShell)
+Requirements: Python 3.11 or newer. Node.js is not needed.
 
-Requirements: Python 3.11 or newer, Node.js 20.19+ or 22.12+, and Git.
+### Quick start (Windows)
 
-### Backend (terminal 1)
+Double-click **`start-windows.bat`** in the project folder. It:
+1. creates `.venv` and installs everything
+2. loads the demo patients (skipping any that already have data)
+3. starts the API and the app
+4. opens http://localhost:8501
+
+Close that window or press Ctrl+C in it to stop both servers.
+
+From a terminal, the same thing on any operating system is:
 
 ```powershell
-cd backend
+python run.py --seed
+```
+
+Leave out `--seed` to start with your existing data only. If port 8000 or 8501 is already in use, for example by an earlier HealthTrack window, the launcher stops and tells you instead of starting a second copy.
+
+### Manual setup (two terminals)
+
+From the project folder, set up once:
+
+```powershell
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+```
+
+If activation fails with "running scripts is disabled on this system", run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and try again. On macOS or Linux, activate with `source .venv/bin/activate`.
+
+**Terminal 1, the API.** It runs at http://localhost:8000, with Swagger docs at http://localhost:8000/docs.
+
+```powershell
+cd backend
 uvicorn app.main:app --reload
 ```
 
-If activation fails with "running scripts is disabled on this system", run the following once, then activate again:
+**Terminal 2, the app:** run this from the project folder, then open http://localhost:8501.
 
 ```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+streamlit run frontend/streamlit_app.py
 ```
-
-The API runs at http://localhost:8000. The interactive Swagger docs are at http://localhost:8000/docs.
-
-### Frontend (terminal 2)
-
-```powershell
-cd frontend
-npm install
-npm run dev
-```
-
-Open http://localhost:5173.
-
-On macOS or Linux, the only difference is activating the environment with `source .venv/bin/activate`.
 
 ### Configuration
 
@@ -121,14 +142,14 @@ Each setting has a default that works locally, so no `.env` file is needed.
 | Variable | Default | Used by |
 |----------|---------|---------|
 | `DATABASE_URL` | `sqlite:///<backend folder>/healthtrack.db` | backend |
-| `FRONTEND_ORIGIN` | `http://localhost:5173` | backend CORS |
-| `VITE_API_BASE_URL` | `http://localhost:8000` | frontend |
+| `FRONTEND_ORIGINS` | `http://localhost:8501,http://127.0.0.1:8501` | backend CORS |
+| `HEALTHTRACK_API_URL` | `http://localhost:8000` | frontend |
 
 ## Database and seed data
 
 The table is created automatically when the backend starts. The database file `backend/healthtrack.db` is ignored by Git.
 
-To load demo data, run this from the `backend` folder with the virtual environment active:
+To load demo data manually, run this from the `backend` folder with the virtual environment active:
 
 ```powershell
 python seed.py
@@ -136,9 +157,9 @@ python seed.py
 
 This adds 11 entries for `P001` and 6 for `P002`, all dated relative to today. The data includes several entries on the same day and one entry 45 days old, which shows the 30-day filtering.
 
-Running the script again skips any patient that already has records, so it never creates duplicates. To start over, stop the backend, delete `healthtrack.db`, and run the script again.
+Running the script again skips any patient that already has records, so it never creates duplicates. To start over, stop the backend, delete `healthtrack.db`, and seed again.
 
-New databases are **not** seeded automatically.
+The API never seeds a new database by itself. Only `seed.py`, or the launcher's `--seed` option, adds demo data.
 
 ## API
 
@@ -146,8 +167,13 @@ New databases are **not** seeded automatically.
 |--------|------|-------------|
 | `POST` | `/api/symptoms` | Save a symptom. Returns `201` with `{ "message", "symptom" }`. |
 | `GET` | `/api/patients/{patient_id}/symptoms` | List one patient's symptoms, oldest first, with ties broken by `id`. Returns `[]` if there are none. |
-| `GET` | `/api/patients/{patient_id}/trends` | 30 daily entries `{ day, average_severity, entry_count }` and a `summary`. |
+| `GET` | `/api/patients/{patient_id}/trends` | 30 daily entries `{ day, average_severity, entry_count }`, plus a `summary`. |
 | `GET` | `/api/health` | Health check. |
+
+The trends `summary` contains:
+- `total_logs`
+- `average_severity_30d` and `max_severity_30d`
+- `average_severity_7d` and `entries_7d`
 
 Example request:
 
@@ -168,28 +194,50 @@ POST /api/symptoms
 
 ## Running the tests
 
-From `backend` with the virtual environment active:
+From the project folder, with the virtual environment active:
 
 ```powershell
 pytest -v
 ```
 
-Each test gets its own empty in-memory SQLite database, so the tests never touch `healthtrack.db`.
+The tests never touch `healthtrack.db` and need no running server:
+- Backend tests use a fresh in-memory SQLite database for each test.
+- UI tests replace the API with an in-memory fake.
 
-**What the 46 tests cover:**
-- Successful creation and the server-generated timestamp.
-- Every validation rule: empty or whitespace description, missing fields, invalid patient IDs, severity of 0, 11, decimal, boolean or string, boundary values 1 and 10, oversized descriptions, and malformed JSON.
-- The database CHECK constraint, by bypassing the API.
-- A generic 500 response on database failure.
-- Retrieval of five records with distinct timestamps.
-- Sorting, including records inserted out of order and identical timestamps.
-- Patient isolation and empty histories.
-- Trends:
+**The 68 tests cover:**
+- **API (`backend/tests/test_symptoms.py`):**
+  - successful creation, with a server-generated timestamp
+  - every validation rule: empty or whitespace description, missing fields, invalid patient IDs, severity of 0, 11, negative, decimal, boolean or string, boundaries 1 and 10, oversized descriptions, malformed JSON
+  - the database CHECK constraint, by bypassing the API
+  - a generic 500 response on database failure
+  - five records with distinct timestamps
+  - sorting, including records inserted out of order and identical timestamps
+  - patient isolation and empty histories
+  - CORS only allowing the frontend origin
+- **Analytics (`backend/tests/test_analytics.py`):**
   - daily averaging (6, 4 and 8 average to 6)
-  - the 30-day boundary
-  - gap days returned as `null`
+  - rounding
+  - the exact 30-day window and its boundary
+  - days without records returned as `null`
   - grouping by UTC date
-  - empty results and the summary values
+  - the 7-day window
+  - summary values and empty results
+- **UI (`frontend/tests/test_streamlit_app.py`, using Streamlit's `AppTest`):**
+  - the selected patient's record loads
+  - empty and whitespace submissions show errors and save nothing
+  - a valid save sends trimmed text, clears the form, refreshes the stats and history, and highlights the new row
+  - a failed save keeps the entered values
+  - a failed load shows Retry, and Retry recovers
+  - switching patient shows only that patient's data
+  - an invalid patient ID is rejected
+  - an empty patient shows empty states
+- **Components (`frontend/tests/test_components.py`):**
+  - HTML escaping of descriptions
+  - one date per day in the history
+  - the summary band, and the "time since" wording
+  - chart options keeping missing days as gaps
+  - CSS that Streamlit's sanitiser won't strip
+  - CSV escaping and formula protection
 
 ## Key technical decisions
 
@@ -199,32 +247,53 @@ Each test gets its own empty in-memory SQLite database, so the tests never touch
   - All queries are parameterised, so user input never becomes SQL text.
   - The model declares CHECK constraints (severity from 1 to 10, no blank text) and an index on `(patient_id, timestamp, id)`. The index matches the "one patient, oldest first" query.
   - Tables are created with `create_all()`. For a single table, migrations (Alembic) would add more setup than value.
+- **Streamlit for the frontend:**
+  - The frontend was first built with React and Vite (the earlier commits are in the git history). I replaced it with Streamlit so the whole project is Python, with one dependency list and one virtual environment, and no Node.js setup.
+  - The trade-off is less control over the UI. Every interaction reruns the script, so the app keeps state (form values, the "saving" flag, the selected patient) in `st.session_state`.
+  - Streamlit's standard widgets are used for input: the form, patient picker, range toggle and search. The summary band, stat cards and history table are custom HTML and CSS, built by small functions in `components.py` that can be unit-tested.
+  - Streamlit sanitises HTML. It strips inline `<svg>` and drops a style block containing `<` followed by a letter. So the CSS avoids both, and a test guards against reintroducing them.
+- **Keeping the API separate from Streamlit:** Streamlit could read SQLite directly, but going through the API means:
+  - the validation, error handling and tests for the data rules stay in one place
+  - any other client would get the same behaviour
 - **Validation in both places:**
-  - The frontend checks input before sending, so the patient gets instant feedback without a round trip.
-  - The backend is the actual safeguard, because the API can be called without the UI.
+  - The Streamlit page checks input before sending, for quick feedback.
+  - The API is the actual safeguard, because it can be called without the UI.
   - Severity uses Pydantic's strict mode, so `true` or `6.0` can't quietly become `1` or `6`.
 - **UTC everywhere:**
   - The backend creates timestamps in UTC and returns them with a `Z` suffix. SQLite stores no timezone, so the response schema re-attaches UTC.
-  - The table shows times in the browser's local timezone.
+  - The table shows times in the computer's local timezone.
   - The chart groups by UTC calendar date. For someone far from UTC, an entry late in the evening can count toward the next day on the chart. That is a deliberate, documented simplification.
 - **Separate analytics function:**
   - `calculate_daily_averages()` in `services.py` is a pure function: it takes logs and an end date, and returns 30 daily entries. That keeps it easy to unit-test with fixed dates.
-  - Days without entries return `null`, not `0`, because zero would read as "no symptoms", which is a different claim than "nothing recorded". Recharts draws `null` as a gap.
-  - The 30-day summary averages individual entries, not the daily averages, so a day with three entries counts three times.
-- **No stale data when switching patients:**
-  - Every fetch is cancelled with an `AbortController` when the patient changes.
-  - The loaded data stores which patient it belongs to, and the UI only renders it when that matches the selected patient.
+  - Days without entries return `null`, not `0`, because zero would read as "no symptoms", which is a different claim than "nothing recorded".
+  - ECharts draws `null` days as gaps (`connectNulls: false`). `showAllSymbol` keeps isolated days visible, because by default ECharts hides points that fall between axis labels.
+  - The summary averages individual entries, not the daily averages, so a day with three entries counts three times.
+- **No stale data when switching patients:** each rerun fetches the selected patient's data fresh, and nothing is cached between patients.
+- **No double saves:** once Save is clicked, the button is disabled until the request finishes. On success the form is cleared, so a repeated click has nothing left to send.
+- **Colour and type:**
+  - The severity scale runs from soft yellow to deep red, getting darker at every step, so a higher number always looks heavier. It's in the same family as ColorBrewer's YlOrRd scale, and it reads at a glance as a pain scale.
+  - The same scale colours the selector, chips, stat bars, gauge and chart line.
+  - Every chip and button shows the number, so meaning never depends on colour alone.
+  - Each step's text colour was checked for at least 4.5:1 contrast.
+  - Deep sea-teal is used for the summary band and buttons.
+  - The font is Atkinson Hyperlegible Next, which was designed for readers with low vision. It loads from Google Fonts, so it needs internet access and Google sees the request. Offline, the app falls back to the default font.
+- **Motion:**
+  - Sections ease in, the gauge and bars fill, the chart draws itself, and a saved row flashes.
+  - All of this is switched off when the operating system's "reduce motion" setting is on.
 - **No authentication:** it was out of scope for the assessment. Adding it properly would mean accounts, sessions or tokens, and per-patient authorisation. That is a big piece of work, and a half-built version would give a false sense of security.
-- **Plain text output:** descriptions are rendered with React's default escaping (no `dangerouslySetInnerHTML`). The CSV export puts a `'` before any value starting with `=`, `+`, `-` or `@`, so spreadsheet apps can't run it as a formula.
+- **Plain text output and safe exports:**
+  - Descriptions are shown as plain text (Streamlit's dataframe doesn't render HTML).
+  - The CSV export puts a `'` before any value starting with `=`, `+`, `-` or `@`, so spreadsheet apps can't run it as a formula.
+- **Localhost only:** both servers listen only on this computer. Streamlit's default would also expose the app to the local network.
 
 ## Assumptions and limitations
 
+- **Deviation from the brief:** the assessment brief specified a React + Vite + Tailwind + Recharts frontend. This version uses Streamlit instead (see Key technical decisions), and the React version remains in the git history.
 - Patient IDs are case-sensitive: `P001` and `p001` are different patients.
 - Records can't be edited or deleted through the app.
 - The chart and the 30-day statistics use UTC calendar days (see above).
 - SQLite with a single file is fine for one local user, but it isn't designed for many concurrent writers.
-- The frontend has no automated tests. I checked it manually in a browser (see AI usage below).
-- `npm run build` warns that the JavaScript bundle is over 500 kB before compression. That comes mostly from Recharts, and it's about 190 kB gzipped, which is acceptable for this app.
+- The history scrolls inside its own box. The box starts at the bottom, so the newest entries are in view.
 
 ### Before production use
 
@@ -233,7 +302,7 @@ Each test gets its own empty in-memory SQLite database, so the tests never touch
 - A server database such as PostgreSQL, with migrations (Alembic).
 - Rate limiting, structured logging and monitoring.
 - Real configuration management for secrets and allowed origins.
-- Frontend tests (for example Vitest and Testing Library) and end-to-end tests in CI.
+- End-to-end browser tests in CI.
 
 ## AI usage
 
@@ -244,34 +313,44 @@ AI assistance was permitted for this assessment. This section records how it was
 **What the AI did:**
 - Proposed the architecture and the phased plan.
 - Wrote the backend: models, schemas, routes, services and seed script.
-- Wrote all backend tests.
-- Wrote the frontend: all components, the API layer and CSV export.
-- Wrote this README.
+- Wrote all the tests.
+- Wrote the first frontend in React, its later redesign, and then the Streamlit replacement.
+- Wrote the launcher and this README.
 - Made the Git commits in that session, so they are authored as "Claude".
 
-**Bugs found and fixed while building, all by the AI during its own checks:**
+**Changes made at my request after reviewing earlier versions:**
+- Replaced the dashboard's original look with a less templated design.
+- Added more interactivity: chart range, search, and save feedback.
+- Replaced the React frontend with Streamlit.
+- Asked for a better-looking, more dynamic Streamlit UI and a better colour palette. This led to the summary band, the custom history and stat cards, the ECharts chart, and the yellow-to-red scale.
+
+**Bugs found while running it on Windows:**
+- The Vite dev server silently moved to port 5174 when 5173 was busy, so CORS blocked every request. Vite was pinned to 5173, and later the launcher was made to stop with a clear message when a port is busy.
+
+**Bugs found and fixed by the AI during its own checks:**
 - Malformed JSON was reported with a character position as the field name. It now reports `body`.
 - One analytics test used the wrong window boundary date. The test was fixed; the code was correct.
-- On mobile, the severity badge in the history table was clipped. The date column now wraps on small screens.
-- When loading failed, the chart and history cards were left completely empty. They now show a short placeholder.
+- In the first Streamlit chart (Altair), points were joined across days with no entries. pandas represents missing values as `NaN`, not `None`, so gap detection never matched. That chart was later replaced by ECharts, which handles `null` gaps natively.
+- In the first Streamlit version, the history table's height hid the newest entry.
+- In the restyled version, no custom CSS took effect at all. A probe app showed that Streamlit drops a style block containing `<` followed by a letter (from the `@property` syntax), and strips inline SVG. The CSS was rewritten without either, with a test to prevent regressions.
+- ECharts hid 7 of 9 chart points (its default for crowded category axes). This was fixed with `showAllSymbol`.
+- Numbers on the severity buttons were clipped to an ellipsis by default padding. This was fixed in CSS.
+- Streamlit listened on all network interfaces by default. It is now restricted to localhost.
 - The test client dependency was switched from `httpx` to `httpx2` after a deprecation warning from Starlette.
 
 **Verification that actually ran (by the AI, on Linux in the cloud session, not on Windows):**
-- `pytest`: 46 passed.
-- **Mutation check:** removing `strict=True` from severity made the three strict-type tests fail, which confirms they test something real.
-- `npm run build` succeeded.
-- **curl checks against the running server:** a valid POST returned 201, invalid input returned 422, and a record was still present after restarting the backend.
-- CORS only allows `http://localhost:5173`. A request from another origin was rejected.
-- The seed script was run twice; the second run added nothing.
-- **Playwright browser checks:**
-  - submit, with the table, chart and summary updating
-  - form validation messages
-  - a failed save with the backend stopped, keeping the entered values
-  - a failed load showing the Retry button, which worked once the backend was back
-  - switching between P001, P002 and an empty patient
+- `pytest`: 68 passed (51 backend, 17 frontend).
+- **Mutation check:** removing `strict=True` from severity made the strict-type tests fail, which confirms they check something real.
+- **Launcher on a clean copy (no `.venv`, no database):** it installed everything, seeded the data and started both servers. Ctrl+C stopped both, and a second start was refused while a port was busy.
+- **Browser checks with Playwright against the running app (final version):**
+  - a save: the form cleared, the stats became 12 entries, a 5.5 average and a highest of 9, the gauge showed 9, and the new row was highlighted
   - HTML in a description shown as plain text
-  - CSV contents, including escaping
+  - the CSV download, with all 12 rows
+  - switching to P002 with no P001 rows shown
+  - with the backend stopped: a load error with Retry, no stale rows, and data still present once the backend restarted
   - no horizontal overflow at a 390 px mobile width
+  - the chart showing every recorded day, with gaps between them
+- Earlier versions also had curl checks: 201 for a valid POST, 422 for invalid input, and data still present after a backend restart.
 
 **My own contributions and review (to be completed by me):**
 - [ ] Which files I reviewed line by line:
