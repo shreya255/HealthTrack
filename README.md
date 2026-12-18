@@ -108,7 +108,9 @@ From a terminal, the same thing on any operating system is:
 python run.py --seed
 ```
 
-Leave out `--seed` to start with your existing data only. If port 8000 or 8501 is already in use, for example by an earlier HealthTrack window, the launcher stops and tells you instead of starting a second copy.
+Leave out `--seed` to start with your existing data only.
+- **Port already in use:** if port 8000 or 8501 is taken, for example by an earlier HealthTrack window, the launcher stops and tells you instead of starting a second copy.
+- **API stops on its own:** the app keeps running and shows its connection error and Retry button.
 
 ### Manual setup (two terminals)
 
@@ -335,6 +337,7 @@ AI assistance was permitted for this assessment. This section records how it was
 - In the restyled version, no custom CSS took effect at all. A probe app showed that Streamlit drops a style block containing `<` followed by a letter (from the `@property` syntax), and strips inline SVG. The CSS was rewritten without either, with a test to prevent regressions.
 - ECharts hid 7 of 9 chart points (its default for crowded category axes). This was fixed with `showAllSymbol`.
 - Numbers on the severity buttons were clipped to an ellipsis by default padding. This was fixed in CSS.
+- The launcher stopped the whole app when the API stopped, so the app's error handling could never be seen. It now keeps the app running and prints a warning.
 - Streamlit listened on all network interfaces by default. It is now restricted to localhost.
 - The test client dependency was switched from `httpx` to `httpx2` after a deprecation warning from Starlette.
 

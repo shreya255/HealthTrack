@@ -104,9 +104,15 @@ def main() -> None:
         print(f"\nHealthTrack is running at {APP_URL}  (press Ctrl+C to stop)\n")
         if not args.no_browser:
             webbrowser.open(APP_URL)
-        while api.poll() is None and app.poll() is None:
+        warned_about_api = False
+        # Keep the app running if the API stops, so it can show its connection
+        # error and Retry button instead of disappearing.
+        while app.poll() is None:
+            if api.poll() is not None and not warned_about_api:
+                print("\nThe API stopped. The app will show connection errors until HealthTrack is restarted.")
+                warned_about_api = True
             time.sleep(1)
-        print("\nA server stopped unexpectedly. Check the messages above.")
+        print("\nThe Streamlit app stopped. Check the messages above.")
     except KeyboardInterrupt:
         print("\nStopping HealthTrack...")
     finally:
