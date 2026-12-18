@@ -35,6 +35,7 @@ class FakeApi:
         self.fail_saves = False
         self.fail_loads = False
         self.expired = False
+        self.google_error = None
 
     def _symptom(self, symptom_id, description, severity, moment, condition_id=None, **details):
         names = {c["id"]: c["name"] for c in getattr(self, "conditions", [])}
@@ -58,6 +59,12 @@ class FakeApi:
     def register(self, email, name, password):
         self.calls.append(("register", email, name))
         return {"token": "token-2", "user": {"patient_id": "P002", "email": email, "name": name}}
+
+    def login_with_google(self, id_token):
+        self.calls.append(("login_with_google", id_token))
+        if self.google_error:
+            raise self.google_error
+        return {"token": "token-google", "user": {"patient_id": "P003", "email": "jamie@gmail.com", "name": "Jamie Rivera"}}
 
     def logout(self, token):
         self.calls.append(("logout",))
