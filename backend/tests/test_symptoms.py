@@ -1,0 +1,173 @@
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy.exc import OperationalError
+
+from app import services
+
+VALID_PAYLOAD = {"patient_id": "P001", "description": "Headache since morning", "severity": 6}
+
+
+def post_symptom(client, **overrides):
+    return client.post("/api/symptoms", json={**VALID_PAYLOAD, **overrides})
+
+
+def error_fields(response) -> list[str]:
+    return [error["field"] for error in response.json()["errors"]]
+
+
+def test_create_symptom_returns_201_with_saved_record(client):
+    response = post_symptom(client, description="  Headache since morning  ")
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["message"] == "Symptom recorded successfully."
+    symptom = body["symptom"]
+    assert symptom["id"] > 0
+    assert symptom["patient_id"] == "P001"
+    assert symptom["description"] == "Headache since morning"
+    assert symptom["severity"] == 6
+    assert symptom["timestamp"].endswith("Z")
+
+
+def test_timestamp_is_generated_by_backend(client):
+    response = post_symptom(client, timestamp="2000-01-01T00:00:00Z")
+
+    assert response.status_code == 201
+    assert not response.json()["symptom"]["timestamp"].startswith("2000")
+
+
+@pytest.mark.parametrize("severity", [1, 10])
+def test_boundary_severity_values_are_accepted(client, severity):
+    response = post_symptom(client, severity=severity)
+
+    assert response.status_code == 201
+    assert response.json()["symptom"]["severity"] == severity
+
+
+def test_description_at_max_length_is_accepted(client):
+    assert post_symptom(client, description="a" * 500).status_code == 201
+
+
+@pytest.mark.parametrize(
+    ("overrides", "field"),
+    [
+        ({"description": ""}, "description"),
+        ({"description": "   \n\t "}, "description"),
+        ({"description": "a" * 501}, "description"),
+        ({"patient_id": ""}, "patient_id"),
+        ({"patient_id": "   "}, "patient_id"),
+        ({"patient_id": "P001; DROP TABLE"}, "patient_id"),
+        ({"patient_id": "P" * 21}, "patient_id"),
+        ({"patient_id": 1}, "patient_id"),
+        ({"severity": 0}, "severity"),
+        ({"severity": 11}, "severity"),
+        ({"severity": -3}, "severity"),
+        ({"severity": 6.5}, "severity"),
+        ({"severity": 6.0}, "severity"),
+        ({"severity": True}, "severity"),
+        ({"severity": "6"}, "severity"),
+        ({"severity": None}, "severity"),
+    ],
+)
+def test_invalid_values_are_rejected(client, overrides, field):
+    response = post_symptom(client, **overrides)
+
+    assert response.status_code == 422
+    assert error_fields(response) == [field]
+
+
+@pytest.mark.parametrize("missing_field", ["patient_id", "description", "severity"])
+def test_missing_required_fields_are_rejected(client, missing_field):
+    payload = {key: value for key, value in VALID_PAYLOAD.items() if key != missing_field}
+
+    response = client.post("/api/symptoms", json=payload)
+
+    assert response.status_code == 422
+    assert error_fields(response) == [missing_field]
+
+
+def test_malformed_json_is_rejected(client):
+    response = client.post(
+        "/api/symptoms", content="{bad json", headers={"Content-Type": "application/json"}
+    )
+
+    assert response.status_code == 422
+    assert error_fields(response) == ["body"]
+
+
+def test_invalid_submission_is_not_saved(client):
+    post_symptom(client, severity=11)
+
+    assert client.get("/api/patients/P001/symptoms").json() == []
+
+
+def test_database_failure_returns_generic_500(client, monkeypatch):
+    def failing_create(db, symptom_data):
+        raise OperationalError("INSERT INTO symptom_logs ...", {}, Exception("disk I/O error"))
+
+    monkeypatch.setattr(services, "create_symptom", failing_create)
+
+    response = post_symptom(client)
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "A database error occurred. Please try again later."}
+    assert "disk I/O" not in response.text
+
+
+def test_retrieves_five_records_with_distinct_timestamps(client, add_symptom):
+    start = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+    for day in range(5):
+        add_symptom("P001", severity=day + 1, timestamp=start + timedelta(days=day))
+
+    response = client.get("/api/patients/P001/symptoms")
+
+    assert response.status_code == 200
+    symptoms = response.json()
+    assert len(symptoms) == 5
+    assert len({symptom["timestamp"] for symptom in symptoms}) == 5
+    assert symptoms[0]["timestamp"] == "2026-12-01T09:00:00Z"
+
+
+def test_records_are_sorted_oldest_first_even_when_inserted_out_of_order(client, add_symptom):
+    base = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    add_symptom("P001", 3, base + timedelta(hours=5), description="newest")
+    add_symptom("P001", 5, base, description="oldest")
+    add_symptom("P001", 4, base + timedelta(hours=2), description="middle")
+
+    descriptions = [s["description"] for s in client.get("/api/patients/P001/symptoms").json()]
+
+    assert descriptions == ["oldest", "middle", "newest"]
+
+
+def test_identical_timestamps_are_sorted_by_id(client, add_symptom):
+    same_time = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    first = add_symptom("P001", 3, same_time, description="first")
+    second = add_symptom("P001", 4, same_time, description="second")
+
+    symptoms = client.get("/api/patients/P001/symptoms").json()
+
+    assert [s["id"] for s in symptoms] == [first.id, second.id]
+
+
+def test_only_the_requested_patients_records_are_returned(client):
+    post_symptom(client, patient_id="P001", description="P001 headache")
+    post_symptom(client, patient_id="P002", description="P002 nausea")
+
+    symptoms = client.get("/api/patients/P002/symptoms").json()
+
+    assert [s["description"] for s in symptoms] == ["P002 nausea"]
+
+
+def test_patient_without_records_gets_empty_list(client):
+    response = client.get("/api/patients/P999/symptoms")
+
+    assert response.status_code == 200
+    assert response.json() == []
+
+
+def test_invalid_patient_id_in_url_is_rejected(client):
+    response = client.get("/api/patients/bad id!/symptoms")
+
+    assert response.status_code == 422
+    assert "Patient ID" in response.json()["detail"]
