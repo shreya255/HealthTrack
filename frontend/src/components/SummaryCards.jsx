@@ -1,30 +1,32 @@
-function StatCard({ label, value, note }) {
+function Stat({ label, value, unit }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white px-5 py-4 shadow-sm">
-      <p className="text-sm text-slate-600">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">{value}</p>
-      <p className="mt-0.5 text-xs text-slate-500">{note}</p>
+    <div className="py-4 sm:px-5 sm:first:pl-0">
+      <dt className="text-sm text-ink-muted">{label}</dt>
+      {/* Keyed by value so a changed number replays its entrance. */}
+      <dd key={value} className="mt-1 text-[1.75rem] leading-none font-bold motion-safe:animate-value-in">
+        {value}
+        {unit && <span className="ml-1 text-base font-normal text-ink-muted">{unit}</span>}
+      </dd>
     </div>
   );
 }
 
 export default function SummaryCards({ summary }) {
-  const noRecentEntries = summary.average_severity_30d === null;
-  const recentNote = noRecentEntries ? "No entries in the last 30 days" : "Last 30 days, out of 10";
+  const hasRecentEntries = summary.average_severity_30d !== null;
 
   return (
-    <div className="grid gap-4 sm:grid-cols-3">
-      <StatCard label="Total symptom logs" value={summary.total_logs} note="All recorded entries" />
-      <StatCard
-        label="Average severity"
-        value={noRecentEntries ? "—" : summary.average_severity_30d.toFixed(1)}
-        note={recentNote}
+    <dl className="grid divide-y divide-rule border-y border-rule sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      <Stat label="Entries recorded" value={summary.total_logs} />
+      <Stat
+        label="Average severity, 30 days"
+        value={hasRecentEntries ? summary.average_severity_30d.toFixed(1) : "None"}
+        unit={hasRecentEntries ? "of 10" : ""}
       />
-      <StatCard
-        label="Highest severity"
-        value={summary.max_severity_30d ?? "—"}
-        note={recentNote}
+      <Stat
+        label="Highest severity, 30 days"
+        value={hasRecentEntries ? summary.max_severity_30d : "None"}
+        unit={hasRecentEntries ? "of 10" : ""}
       />
-    </div>
+    </dl>
   );
 }

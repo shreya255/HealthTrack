@@ -1,19 +1,19 @@
 import { useState } from "react";
 import { createSymptom } from "../services/api";
+import { SEVERITY_SCALE, severityLabel } from "../severity";
 
 const MAX_DESCRIPTION_LENGTH = 500;
-const SEVERITY_OPTIONS = Array.from({ length: 10 }, (_, index) => index + 1);
 
 function validate(description, severity) {
   const errors = {};
   const trimmedDescription = description.trim();
   if (!trimmedDescription) {
-    errors.description = "Please describe your symptom.";
+    errors.description = "Describe the symptom before saving.";
   } else if (trimmedDescription.length > MAX_DESCRIPTION_LENGTH) {
-    errors.description = `Please keep the description to ${MAX_DESCRIPTION_LENGTH} characters or fewer.`;
+    errors.description = `Keep the description to ${MAX_DESCRIPTION_LENGTH} characters or fewer.`;
   }
   if (severity === null) {
-    errors.severity = "Please choose a severity from 1 to 10.";
+    errors.severity = "Choose a severity from 1 to 10.";
   }
   return errors;
 }
@@ -53,11 +53,11 @@ export default function SymptomForm({ patientId, onSaved }) {
 
     setIsSubmitting(true);
     try {
-      await createSymptom({ patient_id: patientId, description: description.trim(), severity });
+      const result = await createSymptom({ patient_id: patientId, description: description.trim(), severity });
       setDescription("");
       setSeverity(null);
-      setSuccessMessage("Symptom saved.");
-      onSaved();
+      setSuccessMessage("Symptom saved to the record.");
+      onSaved(result.symptom);
     } catch (error) {
       // The entered values are kept so the patient can retry without retyping.
       setSubmitError(saveErrorMessage(error));
@@ -77,10 +77,10 @@ export default function SymptomForm({ patientId, onSaved }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-5">
+    <form onSubmit={handleSubmit} noValidate className="space-y-6">
       <div>
-        <label htmlFor="symptom-description" className="block text-sm font-medium text-slate-700">
-          Symptom description
+        <label htmlFor="symptom-description" className="block font-bold">
+          What are you experiencing?
         </label>
         <textarea
           id="symptom-description"
@@ -89,43 +89,49 @@ export default function SymptomForm({ patientId, onSaved }) {
           onChange={handleDescriptionChange}
           maxLength={MAX_DESCRIPTION_LENGTH}
           disabled={isSubmitting}
-          placeholder="e.g. Headache since morning, worse when standing"
+          placeholder="For example: headache since morning, worse when standing"
           aria-invalid={Boolean(fieldErrors.description)}
           aria-describedby="description-help"
-          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm shadow-sm focus:border-teal-600 focus:ring-2 focus:ring-teal-600/20 focus:outline-none disabled:bg-slate-50 aria-invalid:border-rose-400"
+          className="mt-2 block w-full resize-y rounded border border-rule bg-white px-3 py-2 text-[15px] leading-relaxed placeholder:text-ink-muted/70 focus:border-brand focus:ring-2 focus:ring-brand/25 focus:outline-none disabled:bg-paper aria-invalid:border-[#a0323e]"
         />
-        <div id="description-help" className="mt-1 flex justify-between gap-2 text-xs">
-          <span className="text-rose-700">{fieldErrors.description}</span>
-          <span className="shrink-0 text-slate-500">
+        <div id="description-help" className="mt-1 flex justify-between gap-2 text-sm">
+          <span className="text-[#92102b]">{fieldErrors.description}</span>
+          <span className="shrink-0 text-ink-muted tabular-nums">
             {description.length}/{MAX_DESCRIPTION_LENGTH}
           </span>
         </div>
       </div>
 
       <fieldset disabled={isSubmitting} aria-describedby="severity-help">
-        <legend className="text-sm font-medium text-slate-700">Severity</legend>
-        <div className="mt-2 grid grid-cols-5 gap-2 sm:grid-cols-10">
-          {SEVERITY_OPTIONS.map((value) => (
-            <label key={value} className="cursor-pointer">
+        <legend className="font-bold">How severe is it?</legend>
+        <div className="mt-2 grid grid-cols-10 overflow-hidden rounded border border-rule">
+          {SEVERITY_SCALE.map((step) => (
+            <label key={step.value} className="cursor-pointer">
               <input
                 type="radio"
                 name="severity"
-                value={value}
-                checked={severity === value}
-                onChange={() => handleSeverityChange(value)}
+                value={step.value}
+                checked={severity === step.value}
+                onChange={() => handleSeverityChange(step.value)}
                 className="peer sr-only"
               />
-              <span className="flex h-9 items-center justify-center rounded-md border border-slate-300 text-sm text-slate-700 peer-checked:border-teal-700 peer-checked:bg-teal-700 peer-checked:text-white peer-focus-visible:ring-2 peer-focus-visible:ring-teal-600 peer-focus-visible:ring-offset-1 hover:border-teal-600">
-                {value}
+              <span
+                style={{ backgroundColor: step.fill, color: step.text }}
+                className="flex h-11 items-center justify-center text-[15px] transition-shadow duration-150 peer-checked:relative peer-checked:z-10 peer-checked:font-bold peer-checked:shadow-[inset_0_0_0_3px_currentColor] peer-focus-visible:outline-2 peer-focus-visible:outline-current peer-focus-visible:[outline-offset:-7px] hover:brightness-95"
+              >
+                {step.value}
               </span>
             </label>
           ))}
         </div>
-        <div className="mt-1 flex justify-between text-xs text-slate-500">
-          <span>1 – Mild</span>
-          <span>10 – Severe</span>
+        <div className="mt-1.5 flex justify-between text-sm text-ink-muted">
+          <span>Mild</span>
+          <span className="font-bold text-ink" aria-live="polite">
+            {severity !== null && `${severity} of 10, ${severityLabel(severity)}`}
+          </span>
+          <span>Severe</span>
         </div>
-        <p id="severity-help" className="mt-1 text-xs text-rose-700">
+        <p id="severity-help" className="mt-1 text-sm text-[#92102b]">
           {fieldErrors.severity}
         </p>
       </fieldset>
@@ -134,17 +140,20 @@ export default function SymptomForm({ patientId, onSaved }) {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="w-full rounded-md bg-teal-700 px-4 py-2 text-sm font-medium text-white shadow-sm hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-teal-700/60"
+          className="w-full rounded bg-ink px-4 py-2.5 font-bold text-white hover:bg-brand-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSubmitting ? "Saving…" : "Save symptom"}
         </button>
         {successMessage && (
-          <p role="status" className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          <p role="status" className="border-l-4 border-brand bg-brand/5 px-3 py-2 text-sm motion-safe:animate-fade-in">
             {successMessage}
           </p>
         )}
         {submitError && (
-          <p role="alert" className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-800">
+          <p
+            role="alert"
+            className="border-l-4 border-[#a0323e] bg-[#ffeaea] px-3 py-2 text-sm motion-safe:animate-fade-in"
+          >
             {submitError}
           </p>
         )}
