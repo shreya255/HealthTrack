@@ -6,10 +6,10 @@ from datetime import date, datetime, timezone
 import pytest
 
 from charts import build_calendar_option, build_monthly_option, build_trend_option
-from components import entry_text_html, hero_html, time_since
+from components import chip_html, entry_text_html, greeting, hero_html, profile_html, time_since
 from export import symptoms_to_csv
 from progress import days_logged, monthly_summary, progress_sentence
-from severity import SEVERITY_COLORS
+from severity import SEVERITY_COLORS, severity_face
 from theme import PALETTES, build_css
 
 LIGHT = PALETTES["light"]
@@ -46,9 +46,33 @@ def test_hero_uses_the_latest_entry():
 
     html = hero_html("Alex Morgan", "P001", rows)
 
-    assert '<span class="ht-ring-value">9</span>' in html
+    assert '<span class="ht-face" aria-hidden="true">😫</span><b>9</b>' in html  # face plus the number
     assert "severe" in html
     assert "P001. 2 entries recorded" in html
+
+
+def test_faces_follow_the_severity_scale():
+    assert [severity_face(n) for n in (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)] == list("😊😊🙂🙂😐😐😣😣😫😫")
+    assert severity_face(6.4) == "😐"  # averages are rounded
+
+
+def test_chip_shows_the_number_with_a_decorative_face():
+    html = chip_html(7)
+
+    assert 'aria-label="Severity 7 of 10"' in html
+    assert '<span class="ht-face" aria-hidden="true">😣</span>7' in html
+
+
+@pytest.mark.parametrize(("hour", "expected"), [(6, "Good morning"), (13, "Good afternoon"), (21, "Good evening")])
+def test_greeting_depends_on_the_time_of_day(hour, expected):
+    assert greeting(datetime(2026, 12, 18, hour, 0)) == expected
+
+
+def test_profile_shows_initials_and_escapes_the_name():
+    html = profile_html("<b>Alex</b> Morgan", "P001")
+
+    assert "&lt;b&gt;Alex&lt;/b&gt; Morgan" in html and "<b>Alex" not in html
+    assert ">&lt;M<" in html  # initials of the escaped name
 
 
 def test_hero_escapes_the_name():

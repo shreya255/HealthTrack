@@ -1,24 +1,27 @@
 [theme]
-# Atkinson Hyperlegible was designed for readers with low vision.
-font = "Atkinson Hyperlegible Next:https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&display=swap"
-baseRadius = "small"
+# Nunito: a soft, rounded and very readable typeface.
+font = "Nunito:https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap"
+headingFont = "Nunito:https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap"
+headingFontWeights = [800, 800, 800, 700, 700, 700]
+baseRadius = "1rem"
+buttonRadius = "full"
 
 # Light and dark palettes. Streamlit follows the system setting by default, and
 # either can be chosen from the app's menu (Settings). The custom HTML uses the
 # matching palette in frontend/theme.py.
 [theme.light]
-primaryColor = "#6a4fd0"
-backgroundColor = "#f7f6fb"
+primaryColor = "#7354f0"
+backgroundColor = "#f6f3ff"
 secondaryBackgroundColor = "#ffffff"
-textColor = "#1f1a30"
-borderColor = "#e4e0f0"
+textColor = "#251d3d"
+borderColor = "#e9e3fb"
 
 [theme.dark]
-primaryColor = "#a593ff"
-backgroundColor = "#14111f"
-secondaryBackgroundColor = "#1d1a2c"
-textColor = "#ece9f6"
-borderColor = "#332d4a"
+primaryColor = "#a78bfa"
+backgroundColor = "#120f1c"
+secondaryBackgroundColor = "#1c1829"
+textColor = "#efeaff"
+borderColor = "#2f2945"
 
 [server]
 port = 8501

@@ -4,6 +4,7 @@ import streamlit as st
 
 import api
 import state
+from components import profile_html
 from theme import build_css
 from views import auth, calendar_view, conditions, dashboard, medications, report
 
@@ -36,8 +37,8 @@ if not state.is_signed_in():
 else:
     user = state.user()
     with st.sidebar:
-        st.markdown("### :material/monitor_heart: HealthTrack")
-        st.caption(f"Signed in as **{user['name']}**  \nPatient ID {user['patient_id']}")
+        st.html('<p class="ht-brand">🩺 HealthTrack</p>')
+        st.html(profile_html(user["name"], user["patient_id"]))
         if st.button("Log out", icon=":material/logout:", width="stretch"):
             log_out()
         st.caption(

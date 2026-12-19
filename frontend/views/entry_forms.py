@@ -136,7 +136,7 @@ def symptom_form(patient_id: str, conditions: list[dict], default_condition: int
         if "description" in errors:
             st.error(errors["description"], icon=":material/error:")
         st.segmented_control("How severe is it?", options=list(SEVERITY_COLORS), key="severity", width="stretch")
-        st.html('<div class="ht-scale-ends"><span>Mild</span><span>Severe</span></div>')
+        st.html('<div class="ht-scale-ends"><span>😊 Mild</span><span>Severe 😫</span></div>')
         if "severity" in errors:
             st.error(errors["severity"], icon=":material/error:")
         with st.expander("Add details (optional)", icon=":material/tune:"):

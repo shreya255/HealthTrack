@@ -18,6 +18,8 @@ def _tooltip(palette: dict, trigger: str) -> dict:
         "trigger": trigger,
         "backgroundColor": palette["surface"],
         "borderColor": palette["rule"],
+        "borderRadius": 12,
+        "padding": [8, 12],
         "textStyle": {"color": palette["ink"]},
     }
 
@@ -42,10 +44,10 @@ def build_trend_option(days: list[dict], palette: dict, medications: list[dict] 
             "connectNulls": False,
             "smooth": 0.25,
             "symbol": "circle",
-            "symbolSize": 11,
+            "symbolSize": 12,
             # Without this ECharts hides points that fall between axis labels.
             "showAllSymbol": True,
-            "lineStyle": {"width": 3},
+            "lineStyle": {"width": 3.5, "cap": "round"},
             "itemStyle": {"borderColor": palette["ink"], "borderWidth": 1.5},
             "emphasis": {"scale": 1.6},
         }

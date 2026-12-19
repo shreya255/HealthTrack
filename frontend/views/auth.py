@@ -65,8 +65,9 @@ def render() -> None:
     _, middle, _ = st.columns([1, 1.6, 1])
     with middle:
         st.html(
-            '<div class="ht-auth-hero"><h1>HealthTrack</h1>'
-            "<p>Record your symptoms, see how they change over time, and share a clear summary with your care team.</p>"
+            '<div class="ht-auth-hero"><span class="ht-auth-emoji" aria-hidden="true">🩺</span><h1>HealthTrack</h1>'
+            "<p>Your gentle symptom diary. Note how you feel, watch it change over time, "
+            "and share a clear summary with your care team.</p>"
             "</div>"
         )
         if notice := st.session_state.pop("auth_notice", None):

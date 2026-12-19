@@ -34,7 +34,10 @@ It was built as a take-home assessment. All demo data is fictional.
   - a day picker that lists what was recorded on any date
 - **Medications:** log name, dose, time taken and condition, and see the last 90 days with the most-taken medicines.
 - **Doctor report:** a PDF for any period of up to a year, optionally for one condition. It covers statistics, the daily chart, every entry with details, and doses taken.
-- **Light and dark mode:** purple palettes for both, with contrast checked by tests. It follows the system setting, and can be changed in the app menu (Settings).
+- **Friendly, modern look:**
+  - a greeting, soft pastel "bento" tiles with icons, rounded cards and pill buttons, and the rounded Nunito font
+  - pain-scale faces (😊 🙂 😐 😣 😫) next to every severity number
+- **Light and dark mode:** lavender and deep-plum palettes, with contrast checked by tests. It follows the system setting, and can be changed in the app menu (Settings).
 
 ## Technology stack
 
@@ -306,7 +309,7 @@ The tests never touch `healthtrack.db` and need no running server:
 - Backend tests use a fresh in-memory database for each test, with foreign keys on.
 - UI tests replace the API with an in-memory fake.
 
-**The 179 tests cover:**
+**The 185 tests cover:**
 - **Accounts and security (`test_auth.py`):**
   - registration and login
   - salted hashes for passwords and tokens
@@ -405,7 +408,9 @@ The tests never touch `healthtrack.db` and need no running server:
   - The download button only requests the PDF when it's clicked.
 - **Colour:**
   - Severity uses one light-to-dark yellow-to-red scale everywhere, and the number is always shown.
-  - Purple palettes for light and dark mode.
+  - Pain-scale faces (like the faces scale used in clinics) make the scale friendlier. They are hidden from screen readers and never replace the number.
+  - Lavender (light) and deep-plum (dark) palettes, with pastel tiles in both.
+  - Nunito, a soft rounded typeface, for a friendly but readable look.
   - Tests enforce 4.5:1 text contrast, including the dark-mode button text, which is dark because white on light purple measured 2.6:1.
 - **Security basics:**
   - CORS is limited to the Streamlit origin.
@@ -451,6 +456,7 @@ AI assistance was permitted for this assessment. This section records how it was
 - A better-looking UI and colour palette.
 - Login, several conditions per patient, a progress calendar, light and dark themes, purple instead of green, editing and deleting entries, richer entry details, a medication log and a doctor report.
 - Faster API calls on Windows, readable API error messages, and Google login.
+- A cuter, more modern design.
 
 **Found while running on Windows:** the Vite dev server moved to port 5174 when 5173 was busy, so CORS blocked every request. It was fixed then; the React frontend has since been replaced.
 
@@ -470,7 +476,8 @@ AI assistance was permitted for this assessment. This section records how it was
   - Dark-mode primary buttons had white text at 2.6:1 contrast.
 
 **Verification that actually ran (by the AI, on Linux in the cloud session, not on Windows):**
-- `pytest`: 179 passed (132 backend, 47 frontend).
+- `pytest`: 185 passed (132 backend, 53 frontend).
+- **Redesign:** screenshots in light mode, dark mode and at phone width (390 px, no sideways scrolling), plus the calendar and medications pages.
 - **Google login:**
   - A token signed with a forged key was rejected by the real `google-auth` verifier, which checks against Google's public keys.
   - With a dummy client ID, clicking "Continue with Google" reached Google's real sign-in page with the correct client ID and redirect URI. Google then answered `invalid_client`, as expected for a dummy ID.
