@@ -233,3 +233,11 @@ def test_report_rejects_a_backwards_range(client):
     response = client.get("/api/patients/P001/report?start=2026-12-10&end=2026-12-01")
 
     assert response.status_code == 422
+
+
+def test_condition_severity_is_optional_and_validated(client):
+    assert create_condition(client, "Asthma")["severity"] is None
+    response = client.post("/api/conditions", json={"name": "Migraine", "severity": 7})
+    assert response.status_code == 201 and response.json()["severity"] == 7
+    for bad in (0, 11, "high"):
+        assert client.post("/api/conditions", json={"name": "Eczema", "severity": bad}).status_code == 422

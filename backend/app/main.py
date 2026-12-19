@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.auth_routes import router as auth_router
@@ -29,6 +29,9 @@ def check_database_is_current() -> None:
     # create_all() adds missing tables but never changes existing ones, so a
     # database from the first version (no accounts) cannot be used as it is.
     inspector = inspect(engine)
+    if inspector.has_table("conditions") and "severity" not in {c["name"] for c in inspector.get_columns("conditions")}:
+        with engine.begin() as connection:  # a nullable column can be added in place, keeping the data
+            connection.execute(text("ALTER TABLE conditions ADD COLUMN severity INTEGER"))
     if inspector.has_table("symptom_logs"):
         columns = {column["name"] for column in inspector.get_columns("symptom_logs")}
         if "body_area" not in columns:

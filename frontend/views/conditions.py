@@ -4,7 +4,8 @@ import streamlit as st
 
 import api
 import state
-from components import card_title_html, empty_html, page_header_html, stats_html
+from components import card_title_html, chip_html, empty_html, page_header_html, stats_html
+from severity import SEVERITY_COLORS
 
 
 @st.dialog("Delete this condition?")
@@ -33,12 +34,14 @@ def render() -> None:
             name_column, button_column = st.columns([4, 1], vertical_alignment="bottom")
             name = name_column.text_input("Add a condition", max_chars=60, placeholder="For example: Migraine, Asthma")
             submitted = button_column.form_submit_button("Add", type="primary", icon=":material/add:", width="stretch")
+            severity = st.segmented_control("How severe is it usually? (optional)", options=list(SEVERITY_COLORS), key="condition_severity", width="stretch")
+            st.html('<div class="ht-scale-ends"><span>😊 Mild</span><span>Severe 😫</span></div>')
         if submitted:
             if not name.strip():
                 st.error("Enter a name for the condition.")
             else:
                 try:
-                    state.call(api.create_condition, name.strip())
+                    state.call(api.create_condition, name.strip(), severity)
                 except api.ApiError as error:
                     st.error(state.error_message(error, "add this condition"))
                 else:
@@ -57,8 +60,10 @@ def render() -> None:
 
     for condition in conditions:
         with st.container(key=f"card_condition_{condition['id']}"):
-            title, action = st.columns([6, 1], vertical_alignment="center")
+            title, chip, action = st.columns([6, 1, 1], vertical_alignment="center")
             title.html(card_title_html(condition["name"]))
+            if condition.get("severity"):
+                chip.html(chip_html(condition["severity"]))
             if action.button("Delete", icon=":material/delete:", key=f"delete_condition_{condition['id']}"):
                 _delete_dialog(condition)
             try:

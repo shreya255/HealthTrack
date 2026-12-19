@@ -121,8 +121,8 @@ def fetch_conditions(token: str) -> list[dict]:
     return _json("GET", "/api/conditions", token)
 
 
-def create_condition(token: str, name: str) -> dict:
-    return _json("POST", "/api/conditions", token, json={"name": name})
+def create_condition(token: str, name: str, severity: int | None = None) -> dict:
+    return _json("POST", "/api/conditions", token, json={"name": name, "severity": severity})
 
 
 def delete_condition(token: str, condition_id: int) -> None:

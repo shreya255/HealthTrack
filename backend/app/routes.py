@@ -105,7 +105,7 @@ def list_conditions(user: User = Depends(get_current_user), db: Session = Depend
 
 @router.post("/conditions", status_code=status.HTTP_201_CREATED, response_model=ConditionRead)
 def add_condition(data: ConditionCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return services.create_condition(db, user.patient_id, data.name)
+    return services.create_condition(db, user.patient_id, data.name, data.severity)
 
 
 @router.delete("/conditions/{condition_id}", status_code=status.HTTP_204_NO_CONTENT)

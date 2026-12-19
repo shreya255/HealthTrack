@@ -51,6 +51,8 @@ class Condition(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     patient_id: Mapped[str] = mapped_column(ForeignKey("users.patient_id", ondelete="CASCADE"), nullable=False)
     name: Mapped[str] = mapped_column(String(CONDITION_NAME_MAX_LENGTH), nullable=False)
+    # How severe the condition usually is (1-10); optional.
+    severity: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
 

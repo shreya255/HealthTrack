@@ -113,10 +113,10 @@ class FakeApi:
         self._check(token)
         return list(self.conditions)
 
-    def create_condition(self, token, name):
+    def create_condition(self, token, name, severity=None):
         if any(c["name"].lower() == name.lower() for c in self.conditions):
             raise ApiError("conflict", f"You already have a condition called {name}.")
-        condition = {"id": self.next_id, "name": name}
+        condition = {"id": self.next_id, "name": name, "severity": severity}
         self.next_id += 1
         self.conditions.append(condition)
         return condition

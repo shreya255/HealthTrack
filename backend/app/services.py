@@ -110,13 +110,13 @@ def list_conditions(db: Session, patient_id: str) -> list[Condition]:
     return list(db.scalars(select(Condition).where(Condition.patient_id == patient_id).order_by(Condition.name)))
 
 
-def create_condition(db: Session, patient_id: str, name: str) -> Condition:
+def create_condition(db: Session, patient_id: str, name: str, severity: int | None = None) -> Condition:
     existing = db.scalar(
         select(Condition).where(Condition.patient_id == patient_id, func.lower(Condition.name) == name.lower())
     )
     if existing:
         raise AlreadyExists(f"You already have a condition called {existing.name}.")
-    condition = Condition(patient_id=patient_id, name=name)
+    condition = Condition(patient_id=patient_id, name=name, severity=severity)
     db.add(condition)
     _commit(db)
     db.refresh(condition)

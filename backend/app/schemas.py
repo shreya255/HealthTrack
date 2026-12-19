@@ -114,6 +114,7 @@ class AuthResponse(BaseModel):
 
 class ConditionCreate(BaseModel):
     name: str
+    severity: int | None = Field(default=None, strict=True, ge=1, le=10)
 
     @field_validator("name")
     @classmethod
@@ -126,6 +127,7 @@ class ConditionRead(BaseModel):
 
     id: int
     name: str
+    severity: int | None = None
 
 
 # ---------- Symptoms ----------
