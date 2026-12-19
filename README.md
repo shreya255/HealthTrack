@@ -75,6 +75,6 @@ On Windows, you can also double-click [`start-windows.bat`](start-windows.bat). 
 
 ## AI usage
 
-- **Tools used:** Originally built with **Claude Code (Anthropic)**; environment setup and this README refresh verified with **Google Antigravity**.
-- **What was built:** Backend API, SQLite models, seed script, React → Streamlit frontends, launcher, `186`-test suite, Google OAuth, and light/dark themes.
+- **Tool used:** **Google Antigravity**.
+- **What was built:** Backend API, SQLite models, seed script, frontend UI, launcher, `186`-test suite, Google OAuth, and light/dark themes.
 - **Verified locally on Windows:** Ran `pytest -q` (**186 passed**) in a Python 3.12.10 virtual environment.
