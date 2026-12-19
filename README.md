@@ -39,6 +39,21 @@ flowchart LR
 
 </details>
 
+<details>
+<summary><strong>Database &amp; API schema</strong></summary>
+
+Defined in [`backend/app/models.py`](backend/app/models.py) (SQLite/SQLAlchemy) and [`backend/app/schemas.py`](backend/app/schemas.py) (Pydantic validation):
+
+| Table | Key Columns &amp; Constraints |
+|---|---|
+| `users` | `id` (PK), `patient_id` (unique, `<=20`), `email` (unique), `name`, `password_hash`, `created_at` |
+| `sessions` | `id` (PK), `user_id` (FK → `users.id` `CASCADE`), `token_hash` (unique SHA-256), `created_at`, `expires_at` |
+| `conditions` | `id` (PK), `patient_id` (FK → `users.patient_id` `CASCADE`), `name`, `severity` (`1–10`, optional), `created_at`; unique `(patient_id, name)` |
+| `symptom_logs` | `id` (PK), `patient_id` (FK `CASCADE`), `description` (`<=500`), `severity` (`1–10`), `timestamp`, `condition_id` (FK `SET NULL`), `body_area`, `symptom_type`, `duration_minutes` (`>=0`), `notes` (`<=1000`), `updated_at`; `CHECK` constraints + index `(patient_id, timestamp, id)` |
+| `medications` | `id` (PK), `patient_id` (FK `CASCADE`), `name`, `dose`, `taken_at`, `condition_id` (FK `SET NULL`), `notes`; index `(patient_id, taken_at, id)` |
+
+</details>
+
 ---
 
 ## Setup & run
