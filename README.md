@@ -21,10 +21,28 @@
 
 ```mermaid
 flowchart LR
-    patient([Patient]) --> app["frontend/streamlit_app.py · :8501"]
-    app -- "HTTP + Bearer token" --> api["backend/app/main.py · :8000"]
-    api --> db["SQLAlchemy · SQLite (healthtrack.db)"]
+    subgraph UI["Frontend · Streamlit (:8501)"]
+        pages["views/ (Auth, Dashboard, Calendar, Meds, Conditions, Report)"] --> client["api.py + state.py"]
+    end
+
+    subgraph API["Backend · FastAPI (:8000)"]
+        routes["auth_routes.py & routes.py"] --> logic["services.py & report.py"]
+        routes -. "auth & validation" .-> guard["security.py & schemas.py"]
+    end
+
+    subgraph DB["Data · SQLite"]
+        orm["database.py & models.py"] --> sqlite[("healthtrack.db")]
+    end
+
+    patient([Patient Browser]) --> pages
+    client -- "HTTP + Bearer token" --> routes
+    logic --> orm
 ```
+
+**How the layers talk:**
+- **Frontend (`frontend/`)** renders the UI and keeps the session token in `st.session_state`. Every action goes through `api.py`—the UI never reads or writes SQLite directly.
+- **Backend (`backend/app/`)** verifies the bearer token (`security.py`), validates input (`schemas.py`), checks patient ownership, and runs business logic (`services.py`) or PDF generation (`report.py`).
+- **Database (`models.py`)** persists everything in a single local SQLite file (`healthtrack.db`) with foreign keys and `CHECK` constraints enforced on every write.
 
 <details>
 <summary><strong>Files in this repo</strong></summary>
@@ -43,6 +61,16 @@ flowchart LR
 <summary><strong>Database &amp; API schema</strong></summary>
 
 Defined in [`backend/app/models.py`](backend/app/models.py) (SQLite/SQLAlchemy) and [`backend/app/schemas.py`](backend/app/schemas.py) (Pydantic validation):
+
+```text
+users (1) ──< sessions
+  │
+  ├──< conditions (unique per patient_id + name)
+  │       │
+  ├──< symptom_logs (condition_id SET NULL on condition delete)
+  │
+  └──< medications  (condition_id SET NULL on condition delete)
+```
 
 | Table | Key Columns &amp; Constraints |
 |---|---|
