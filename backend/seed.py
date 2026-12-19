@@ -66,6 +66,19 @@ DEMO_ACCOUNTS = {
             (21, 10, "Cetirizine", "10 mg", "Seasonal allergies"),
         ],
     },
+    "test@healthtrack.test": {
+        "name": "Test User",
+        "conditions": ["Migraine", "Fatigue"],
+        "symptoms": [
+            (5, 9, 0, "Morning headache", 6, "Migraine", "Pain", "Head", 90, "Started after waking up"),
+            (3, 15, 30, "Afternoon tiredness", 4, "Fatigue", "Fatigue", "Whole body", 120, None),
+            (1, 11, 0, "Mild headache", 3, "Migraine", "Pain", "Head", 45, None),
+        ],
+        "medications": [
+            (5, 9, "Ibuprofen", "400 mg", "Migraine"),
+            (1, 11, "Paracetamol", "500 mg", "Migraine"),
+        ],
+    },
 }
 
 

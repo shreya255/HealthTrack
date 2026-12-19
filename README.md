@@ -106,7 +106,7 @@ python run.py --seed
 
 On Windows, you can also double-click [`start-windows.bat`](start-windows.bat). Opens `http://localhost:8501` (`Ctrl+C` stops both servers).
 
-- **Demo accounts:** `alex@healthtrack.test` and `sam@healthtrack.test` (password comes from `HEALTHTRACK_DEMO_PASSWORD` or is generated into `backend/demo_password.txt`).
+- **Demo accounts:** `alex@healthtrack.test`, `sam@healthtrack.test`, and `test@healthtrack.test` (password comes from `HEALTHTRACK_DEMO_PASSWORD` or is generated into `backend/demo_password.txt`).
 - **Useful flags:** `python run.py --no-browser` · `python run.py --setup-google` (saves `.streamlit/secrets.toml` for Google OAuth; redirect URI `http://localhost:8501/oauth2callback`).
 - **Manual two-terminal run:**
   ```powershell
