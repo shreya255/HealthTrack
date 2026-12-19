@@ -19,24 +19,16 @@
 3. **Track conditions & doses ([`conditions.py`](frontend/views/conditions.py), [`medications.py`](frontend/views/medications.py)):** Manage multiple conditions and log medication doses over the last 90 days.
 4. **Export for a doctor ([`report.py`](frontend/views/report.py), [`export.py`](frontend/export.py)):** Download a server-side PDF report (`fpdf2`) or formula-safe CSV.
 
-```mermaid
-flowchart LR
-    subgraph UI["Frontend · Streamlit (:8501)"]
-        pages["views/ (Auth, Dashboard, Calendar, Meds, Conditions, Report)"] --> client["api.py + state.py"]
-    end
-
-    subgraph API["Backend · FastAPI (:8000)"]
-        routes["auth_routes.py & routes.py"] --> logic["services.py & report.py"]
-        routes -. "auth & validation" .-> guard["security.py & schemas.py"]
-    end
-
-    subgraph DB["Data · SQLite"]
-        orm["database.py & models.py"] --> sqlite[("healthtrack.db")]
-    end
-
-    patient([Patient Browser]) --> pages
-    client -- "HTTP + Bearer token" --> routes
-    logic --> orm
+```text
+Patient Browser
+  └──► Frontend · Streamlit (:8501)  [frontend/streamlit_app.py]
+         ├── views/      (Auth, Dashboard, Calendar, Medications, Conditions, Report)
+         ├── state.py    (holds Bearer token in st.session_state)
+         └── api.py ──HTTP + Bearer──► Backend · FastAPI (:8000)  [backend/app/main.py]
+                                         ├── auth_routes.py & routes.py  (endpoints + ownership checks)
+                                         ├── security.py & schemas.py    (scrypt/Google auth + Pydantic)
+                                         ├── services.py & report.py     (analytics + fpdf2 PDF export)
+                                         └── database.py & models.py ──► SQLite (backend/healthtrack.db)
 ```
 
 **How the layers talk:**
